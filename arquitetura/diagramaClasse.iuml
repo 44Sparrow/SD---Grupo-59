@@ -2,78 +2,62 @@
 skinparam classAttributeIconSize 0
 skinparam packageStyle rectangle
 skinparam shadowing false
+hide empty members
 
-package "Protocolo " {
-    class Message {
-        + requestId : int
-        + type : MessageType
-        + payload : byte[]
-        + writeTo(out : DataOutputStream) : void
-        + {static} readFrom(in : DataInputStream) : Message
-    }
-
-    enum MessageType {
-        REGISTER
-        LOGIN
-        SUBMIT_TASK
-        QUERY_CLIENT_STATE
-        QUERY_ADMIN_STATE
-        ADD_AGENT
-        REMOVE_AGENT
-        NEW_CLIENT_WINDOW
-        NEW_INSTITUTION_WINDOW
-        RESPONSE_OK
-        RESPONSE_ERROR
-        NOTIFY_TASK_BLOCKED
-        NOTIFY_TASK_RESUMED
-    }
-
-    Message --> MessageType : type
+class Client {
+    - stub : ClientStub
+    + main(args) : void
 }
 
-package "Biblioteca do Cliente" {
-    class CoordinatorClientLib {
+package "Biblioteca Cliente" {
+    class ClientStub <<stub>> {
         - socket : Socket
         - in : DataInputStream
-        - out : DataOutputStream
         - writeLock : ReentrantLock
+        - out : DataOutputStream
         - pendingLock : ReentrantLock
         - pendingRequests : Map<Integer, PendingRequest>
         - nextRequestId : int
-        - readerThread : Thread
         - closed : boolean
-        + connect(host : String, port : int) : void
-        + login(user : String, pass : String) : void
-        + submitTask(graph : TaskGraph, input : List<String>) : List<String>
-        + queryState() : ClientStateSnapshot
-        + addAgent(type : String, host : String, port : int, maxConc : int) : void
-        + removeAgent(agentId : String) : void
-        + startNewClientWindow(user : String) : void
-        + startNewInstitutionWindow(inst : String) : void
+        - listener : NotificationListener
+        + connect(host, port, listener) : void
+        + register(user, pass, inst) : void
+        + login(user, pass) : void
+        + submitTask(taskName, graph, input) : List<String>
+        + queryState() : List<String>
+        + close() : void
+        + addAgent(type, host, port, n) : void
+        + removeAgent(type, host, port) : void
+        + startNewClientWindow(user) : void
+        + startNewInstitutionWindow(inst) : void
+        + queryAdminState() : List<String>
         - readerLoop() : void
-        - sendAndWait(type : MessageType, payload : byte[]) : Message
     }
 
     class PendingRequest {
-        + requestId : int
-        + responseReady : Condition
-        + response : Message
-        + failed : boolean
-        + errorMessage : String
+        - responseReady : Condition
+        - response : Message
+        - taskName : String
     }
 
     interface NotificationListener {
-        + onTaskBlocked(taskId : String) : void
-        + onTaskResumed(taskId : String) : void
+        + onTaskBlocked(taskName) : void
+        + onTaskResumed(taskName) : void
     }
 
-    CoordinatorClientLib "1" *-- "*" PendingRequest : mapeia por requestId
-    CoordinatorClientLib ..> Message : envia/recebe
-    CoordinatorClientLib --> NotificationListener : notifica
+    ClientStub "1" -- "1" NotificationListener : listener
+    ClientStub "1" *-- "*" PendingRequest : pendingRequests
 }
 
+class Message {
+    - requestId : int
+    - type : MessageType
+    - payload : byte[]
+    + writeTo(out) : void
+    + readFrom(in) : Message
+}
 
-package "Servidor - Coordenação e Sessões" {
+package "Biblioteca Servidor" {
     class CoordinatorServer {
         - port : int
         - tokenCostT : int
@@ -82,190 +66,159 @@ package "Servidor - Coordenação e Sessões" {
         - maxTasksInProgress : int
         - maxOutboundQueueSize : int
         - agentReconnectTimeoutMs : long
-        - usersMapLock : ReentrantLock
+        - accountsLock : ReentrantLock
         - users : Map<String, User>
-        - institutionsMapLock : ReentrantLock
         - institutions : Map<String, Institution>
-        - clientsMapLock : ReentrantLock
+        - clientsLock : ReentrantLock
         - activeClients : Map<String, ClientSession>
-        - tasksMapLock : ReentrantLock
-        - activeTasks : Map<String, Task>
-        - stageQueuesMapLock : ReentrantLock
+        - queuesLock : ReentrantLock
         - stageQueues : Map<String, StageTypeQueue>
-        - agentsMapLock : ReentrantLock
-        - agents : Map<String, AgentInfo>
-        + start() : void
-        + registerUser(user : String, pass : String, inst : String) : void
-        + authenticate(user : String, pass : String) : User
-        + submitTask(session : ClientSession, reqId : int, graph : TaskGraph, input : List<String>) : void
-        + disconnectClient(session : ClientSession) : void
-        + getAdminSnapshot() : AdminStateSnapshot
+        + main(args) : void
+        + registerUser(user, pass, inst) : boolean
+        + authenticate(user, pass) : User
+        + submitTask(session, reqId, graph, input) : void
+        + dispatchStage(s) : void
+        + resumeStages(stages) : void
+        + cancelTask(t, reason) : void
+        + cancelTasksOfType(type) : void
+        + disconnectClient(session) : void
+        + getClientState(session) : List<String>
+        + addAgent(type, host, port, n) : void
+        + removeAgent(type, host, port, admin, reqId) : void
+        + startNewClientWindow(user) : void
+        + startNewInstitutionWindow(inst) : void
+        + getAdminState() : List<String>
     }
 
     class ClientSession {
+        - server : CoordinatorServer
         - socket : Socket
         - user : User
         - isAdmin : boolean
         - sessionLock : ReentrantLock
-        - queueNotFull : Condition
         - queueNotEmpty : Condition
+        - queueNotFull : Condition
         - outboundQueue : Deque<Message>
-        - outboundLimit : int
-        - tasksInProgress : int
-        - maxTasksLimit : int
-        - readerThread : Thread
-        - writerThread : Thread
+        - tasks : Map<Integer, Task>
         - closed : boolean
-        + enqueue(msg : Message) : void
-        + markTaskFinished() : void
+        + enqueue(msg) : void
+        + addTask(t) : boolean
         - readerLoop() : void
         - writerLoop() : void
     }
 
-    CoordinatorServer "1" o-- "*" ClientSession : activeClients
-    ClientSession ..> Message : fila de saída
-}
-
-package "Tokens e Instituições" {
-    class Institution {
-        - name : String
-        - limitLI : int
-        - consumed : int
-        - reserved : int
-        - lock : ReentrantLock
-        - users : Map<String, User>
-        - blockedStages : Queue<Stage>
-        + tryReserve(u : User, costT : int) : boolean
-        + commitConsumption(u : User, costT : int) : void
-        + releaseReservation(u : User, costT : int) : void
-        + resetInstitutionWindow() : void
-        + resetClientWindow(u : User) : void
-        + retryBlockedStages() : void
-    }
-
     class User {
         - username : String
-        - passwordHash : String
+        - password : String
+        - institution : Institution
         - limitLC : int
         - consumed : int
         - reserved : int
-        - institution : Institution
-        + getTotalUsage() : int
     }
 
-    Institution "1" *-- "*" User : protege saldos (mesmo lock)
-    ClientSession --> User : autenticada como
-}
+    class Institution {
+        - name : String
+        - limitLI : int
+        - costT : int
+        - lock : ReentrantLock
+        - consumed : int
+        - reserved : int
+        - blockedStages : List<Stage>
+        + tryReserve(s) : boolean
+        + commitConsumption(s) : void
+        + releaseReservation(s) : List<Stage>
+        + removeBlocked(s) : boolean
+        + resetInstitutionWindow() : List<Stage>
+        + resetClientWindow(u) : List<Stage>
+    }
 
-package "Grafo de Tarefas" {
     class Task {
-        - taskId : String
-        - originRequestId : int
+        - requestId : int
         - owner : ClientSession
-        - status : TaskStatus
-        - totalStages : int
-        - completedStages : int
+        - stages : List<Stage>
         - taskLock : ReentrantLock
-        - stages : Map<String, Stage>
-        - entryStage : Stage
-        - exitStage : Stage
-        + validateGraph() : boolean
-        + onStageCompleted(s : Stage, output : List<String>) : void
-        + cancel() : void
-        + failTask(reason : String) : void
-    }
-
-    enum TaskStatus {
-        RUNNING
-        BLOCKED_TOKENS
-        COMPLETED
-        FAILED
-        CANCELLED
+        - blockedCount : int
+        - finished : boolean
+        + onStageCompleted(s, output) : List<Stage>
+        + onStageBlocked() : void
+        + onStageResumed() : void
+        + needsType(type) : boolean
+        + finish() : boolean
     }
 
     class Stage {
         - stageId : String
         - stageType : String
-        - parentTask : Task
-        - status : StageStatus
-        - pendingPredecessors : int
+        - task : Task
         - successors : List<Stage>
+        - pendingPredecessors : int
         - collectedInputs : List<String>
-        - tokensReserved : boolean
+        - completed : boolean
         - tokensCommitted : boolean
-        + addInput(data : List<String>) : void
-        + decrementPending() : int
+        + addInput(data) : boolean
     }
 
-    enum StageStatus {
-        WAITING_DEPS
-        BLOCKED_TOKENS
-        READY
-        EXECUTING
-        COMPLETED
-        CANCELLED
-    }
-
-    CoordinatorServer "1" o-- "*" Task : activeTasks
-    Task "1" *-- "*" Stage : stages
-    Task --> TaskStatus : status
-    Stage --> StageStatus : status
-    Stage --> "*" Stage : successors
-    Institution "1" o-- "*" Stage : blockedStages (FIFO)
-}
-
-package "Agentes e Filas por Tipo" {
     class StageTypeQueue {
         - stageType : String
         - lock : ReentrantLock
         - stageAvailable : Condition
         - readyQueue : Queue<Stage>
-        - activeAgentCount : int
-        + enqueueReady(s : Stage) : void
-        + dequeueReady(w : AgentWorker) : Stage
-        + signalAllForRemoval() : void
+        - agents : List<AgentInfo>
+        + hasAgents() : boolean
+        + enqueueReady(s) : boolean
+        + dequeueReady(agent) : Stage
+        + removeReady(s) : boolean
+        + addAgent(agent) : void
+        + startRemoval(agent, admin, reqId) : void
+        + onWorkerExited(agent) : boolean
     }
 
     class AgentInfo {
-        - agentId : String
-        - stageType : String
         - host : String
         - port : int
         - maxConcurrencyN : int
-        - busyConnections : int
         - status : AgentStatus
-        - removeRequestId : int
+        - busyConnections : int
+        - runningWorkers : int
         - removeRequester : ClientSession
-        - agentLock : ReentrantLock
-        - workers : List<AgentWorker>
-        + startRemoval(admin : ClientSession, reqId : int) : void
-        + onWorkerExited() : void
+        - removeRequestId : int
     }
 
-    enum AgentStatus {
-        ONLINE
-        DOWN_RECONNECTING
-        REMOVING
-    }
-
-    class AgentWorker {
-        - agent : AgentInfo
+    class AgentWorker <<thread>> {
+        - server : CoordinatorServer
         - queue : StageTypeQueue
-        - socket : Socket
-        - in : DataInputStream
-        - out : DataOutputStream
-        - thread : Thread
-        - run() : void
-        - executeRPC(inputs : List<String>) : List<String>
+        - agent : AgentInfo
+        - stub : AgentStub
+        + run() : void
         - tryReconnect() : boolean
     }
 
+    class AgentStub <<stub>> {
+        - socket : Socket
+        - in : DataInputStream
+        - out : DataOutputStream
+        + execute(inputs) : List<String>
+        + close() : void
+    }
+
+    CoordinatorServer "1" *-- "*" ClientSession : activeClients
+    CoordinatorServer "1" *-- "*" User : users
+    CoordinatorServer "1" *-- "*" Institution : institutions
     CoordinatorServer "1" *-- "*" StageTypeQueue : stageQueues
-    CoordinatorServer "1" o-- "*" AgentInfo : agents
-    AgentInfo "1" *-- "*" AgentWorker : N ligações/threads
-    AgentInfo --> AgentStatus : status
-    AgentWorker --> StageTypeQueue : retira etapas prontas
-    StageTypeQueue "1" o-- "*" Stage : readyQueue
+    ClientSession "0..1" -- "1" User : user
+    ClientSession "1" *-- "*" Task : tasks
+    User "*" -- "1" Institution : institution
+    Task "1" *-- "*" Stage : stages
+    Stage "*" -- "*" Stage : successors
+    Institution "0..1" o-- "*" Stage : blockedStages
+    StageTypeQueue "0..1" o-- "*" Stage : readyQueue
+    StageTypeQueue "1" *-- "*" AgentInfo : agents
+    AgentInfo "1" -- "*" AgentWorker : agent
+    AgentWorker "1" *-- "1" AgentStub : stub
 }
+
+Client "1" -- "1" ClientStub : stub
+Client ..|> NotificationListener
+ClientSession "1" o-- "*" Message : outboundQueue
 
 @enduml

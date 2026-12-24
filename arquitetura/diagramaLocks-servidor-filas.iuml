@@ -1,0 +1,33 @@
+@startuml
+hide members
+hide circle
+
+class "Thread de leitura\n(uma por cliente)" as Leitura <<thread>>
+class "AgentWorker\n(um por ligação a agente)" as Worker <<thread>>
+class "Thread de escrita\n(uma por cliente)" as Escrita <<thread>>
+
+class "StageTypeQueue\n(readyQueue, agents)" as Fila <<shared state>>
+class "ClientSession\n(outboundQueue, tasks, closed)" as Sessao <<shared state>>
+
+class "lock\n(da StageTypeQueue)" as filaLock <<mutex>>
+class stageAvailable <<wait/signal>>
+class sessionLock <<mutex>>
+class queueNotEmpty <<wait/signal>>
+class queueNotFull <<wait/signal>>
+
+Leitura --> Fila : põe etapa / signal\nremove agente / signalAll
+Worker --> Fila : tira etapa / await\npõe as seguintes / signal
+Leitura --> Sessao : põe resposta / signal\nespera se cheia / await
+Worker --> Sessao : põe resultado / signal
+Escrita --> Sessao : tira mensagem / await\nliberta espaço / signal
+
+Fila --> filaLock : protegido por
+Fila --> stageAvailable : sincronizado por
+stageAvailable --> filaLock : associado a
+
+Sessao --> sessionLock : protegido por
+Sessao --> queueNotEmpty : sincronizado por
+Sessao --> queueNotFull : sincronizado por
+queueNotEmpty --> sessionLock : associado a
+queueNotFull --> sessionLock : associado a
+@enduml

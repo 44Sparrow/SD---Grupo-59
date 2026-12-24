@@ -1,0 +1,35 @@
+@startuml
+hide members
+hide circle
+
+class "Thread de leitura\n(uma por cliente)" as Leitura <<thread>>
+class "AgentWorker\n(um por ligação a agente)" as Worker <<thread>>
+
+class "Contas\n(users, institutions)" as Contas <<shared state>>
+class "Clientes ligados\n(activeClients)" as Clientes <<shared state>>
+class "Filas por tipo\n(stageQueues)" as Filas <<shared state>>
+class "Institution\n(consumed, reserved, blockedStages,\nsaldos dos seus User)" as Inst <<shared state>>
+class "Task\n(blockedCount, finished,\nestado das suas Stage)" as Tarefa <<shared state>>
+
+class accountsLock <<mutex>>
+class clientsLock <<mutex>>
+class queuesLock <<mutex>>
+class "lock\n(da Institution)" as instLock <<mutex>>
+class taskLock <<mutex>>
+
+Leitura --> Contas : regista / autentica
+Leitura --> Clientes : liga / desliga
+Leitura --> Filas : procura fila
+Leitura --> Inst : reserva tokens /\nnova janela
+Leitura --> Tarefa : cancela / consulta
+Worker --> Clientes : cancela tarefas
+Worker --> Filas : procura fila
+Worker --> Inst : gasta e reserva\ntokens
+Worker --> Tarefa : entrega output
+
+Contas --> accountsLock : protegido por
+Clientes --> clientsLock : protegido por
+Filas --> queuesLock : protegido por
+Inst --> instLock : protegido por
+Tarefa --> taskLock : protegido por
+@enduml

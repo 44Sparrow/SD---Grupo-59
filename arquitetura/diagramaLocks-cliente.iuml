@@ -1,0 +1,23 @@
+@startuml
+hide members
+hide circle
+
+class "Thread da aplicação" as App <<thread>>
+class "Thread de leitura" as Leitura <<thread>>
+
+class "Pedidos pendentes\n(pendingRequests, nextRequestId, closed)" as Pedidos <<shared state>>
+class "Socket\n(out)" as Saida <<shared state>>
+
+class pendingLock <<mutex>>
+class writeLock <<mutex>>
+class "responseReady\n(uma por pedido)" as responseReady <<wait/signal>>
+
+App --> Saida : escreve mensagem
+App --> Pedidos : regista pedido / await
+Leitura --> Pedidos : guarda resposta / signal
+
+Saida --> writeLock : protegido por
+Pedidos --> pendingLock : protegido por
+Pedidos --> responseReady : sincronizado por
+responseReady --> pendingLock : associado a
+@enduml
