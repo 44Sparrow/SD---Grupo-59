@@ -142,4 +142,17 @@ public class Protocolo {
         }
         return list;
     }
+
+    public static byte[] encodeAuth(String user, String pass, String inst) throws IOException {
+    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+    try (DataOutputStream dos = new DataOutputStream(baos)) {
+        dos.writeUTF(user != null ? user : "");
+        dos.writeUTF(pass != null ? pass : "");
+        dos.writeUTF(inst != null ? inst : "");
+    }
+    return baos.toByteArray();
+}
+
+
+
 }
