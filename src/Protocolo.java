@@ -37,6 +37,11 @@ public class Protocolo {
             return code;
         }
 
+        // Os códigos de 10 a 19 são pedidos que só o administrador pode fazer.
+        public boolean isAdminOnly() {
+            return code >= 10 && code < 20;
+        }
+
         public static MessageType fromCode(int code) throws IOException {
             for (MessageType t : values()) {
                 if (t.code == code) {
@@ -141,6 +146,17 @@ public class Protocolo {
             }
         }
         return list;
+    }
+
+    public static byte[] encodeAgent(String stageType, String host, int port, int n) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (DataOutputStream dos = new DataOutputStream(baos)) {
+            dos.writeUTF(stageType);
+            dos.writeUTF(host);
+            dos.writeInt(port);
+            dos.writeInt(n);
+        }
+        return baos.toByteArray();
     }
 
     public static byte[] encodeAuth(String user, String pass, String inst) throws IOException {

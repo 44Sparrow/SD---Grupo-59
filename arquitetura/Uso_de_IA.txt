@@ -1,0 +1,5 @@
+
+Partes do sistema em que usamos IA:
+    1 - A estrutura do grafo e todos os métodos do ficheiro
+    Graph.java são implementados com IA.
+    

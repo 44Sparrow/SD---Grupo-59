@@ -87,6 +87,11 @@ public class ClientStub {
         return Protocolo.decodeStringList(resp.getPayload());
     }
 
+    public void addAgent(String stageType, String host, int port, int n) throws IOException {
+        byte[] payload = Protocolo.encodeAgent(stageType, host, port, n);
+        sendAndWait(Protocolo.MessageType.ADD_AGENT, null, payload);
+    }
+
     private Protocolo.Message sendAndWait(Protocolo.MessageType type, String taskName, byte[] payload)
             throws IOException {
         int reqId;

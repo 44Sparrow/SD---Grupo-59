@@ -22,6 +22,7 @@ public class ClientSession {
 
     private String username;
     private boolean authenticated = false;
+    private boolean isAdmin = false;
     private boolean closed = false;
 
     private final Thread readerThread;
@@ -101,6 +102,7 @@ public class ClientSession {
                 try {
                     username = auth.user;
                     authenticated = true;
+                    isAdmin = server.isAdmin(auth.user);
                 } finally {
                     sessionLock.unlock();
                 }
@@ -113,14 +115,20 @@ public class ClientSession {
         }
 
         boolean isAuth;
+        boolean admin;
         sessionLock.lock();
         try {
             isAuth = authenticated;
+            admin = isAdmin;
         } finally {
             sessionLock.unlock();
         }
         if (!isAuth) {
             reply(reqId, false, "Autenticação obrigatória.");
+            return;
+        }
+        if (type.isAdminOnly() && !admin) {
+            reply(reqId, false, "Só o administrador pode fazer este pedido.");
             return;
         }
 
@@ -130,9 +138,26 @@ public class ClientSession {
         } else if (type == Protocolo.MessageType.QUERY_ADMIN_STATE) {
             byte[] payload = Protocolo.encodeStringList(server.getAdminState());
             enqueue(new Protocolo.Message(reqId, Protocolo.MessageType.RESPONSE_OK, payload));
+        } else if (type == Protocolo.MessageType.ADD_AGENT) {
+            addAgent(reqId, msg.getPayload());
         } else {
             reply(reqId, false, "Operação ainda não suportada neste bloco: " + type);
         }
+    }
+
+    private void addAgent(int reqId, byte[] payload) throws IOException, InterruptedException {
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
+        String stageType = in.readUTF();
+        String host = in.readUTF();
+        int port = in.readInt();
+        int n = in.readInt();
+        try {
+            server.addAgent(stageType, host, port, n);
+        } catch (IOException | IllegalArgumentException e) {
+            reply(reqId, false, "Não foi possível adicionar o agente: " + e.getMessage());
+            return;
+        }
+        reply(reqId, true, "Agente adicionado.");
     }
 
     private void reply(int reqId, boolean ok, String text) throws IOException, InterruptedException {

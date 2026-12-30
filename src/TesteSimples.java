@@ -17,6 +17,8 @@ public class TesteSimples {
                 System.out.println("[RESUMED] " + taskName);
             }
         });
+        ClientStub admin = new ClientStub();
+        admin.connect(host, port, null);
 
         try {
             // 1) Deve falhar por não estar autenticado
@@ -32,13 +34,31 @@ public class TesteSimples {
             stub.login("ana", "1234");
             System.out.println("OK: registo e login");
 
-            // 3) Várias threads concorrentes na mesma ligação
+            // 3) Os pedidos de administrador são recusados aos clientes
+            try {
+                stub.queryAdminState();
+                System.out.println("ERRO: queryAdminState devia ter falhado para um cliente");
+            } catch (Exception e) {
+                System.out.println("OK (bloqueado a clientes): " + e.getMessage());
+            }
+            admin.login("admin", "admin");
+            System.out.println("OK: login de administrador");
+
+            // 4) Adicionar um agente, lançado antes com: java -jar agent.jar A 15001 2
+            try {
+                admin.addAgent("A", "127.0.0.1", 15001, 2);
+                System.out.println("OK: agente adicionado");
+            } catch (Exception e) {
+                System.out.println(e.getMessage());
+            }
+
+            // 5) Várias threads concorrentes na mesma ligação
             Thread[] threads = new Thread[6];
             for (int i = 0; i < threads.length; i++) {
                 final int id = i;
                 threads[i] = new Thread(() -> {
                     try {
-                        List<String> state = (id % 2 == 0) ? stub.queryState() : stub.queryAdminState();
+                        List<String> state = (id % 2 == 0) ? admin.queryState() : admin.queryAdminState();
                         System.out.println("Thread " + id + " -> " + state);
                     } catch (Exception e) {
                         System.err.println("Thread " + id + " falhou: " + e.getMessage());
@@ -51,6 +71,7 @@ public class TesteSimples {
             }
         } finally {
             stub.close();
+            admin.close();
         }
     }
 }
