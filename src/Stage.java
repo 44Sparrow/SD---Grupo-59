@@ -13,6 +13,7 @@ public class Stage {
 
     private int pendingPredecessors; // etapas que ainda têm de acabar antes desta
     private boolean completed = false;
+    boolean tokensCommitted = false; // se já pagou os tokens; protegido pelo lock da instituição
 
     public Stage(String stageId, String stageType, Task task, int pendingPredecessors) {
         this.stageId = stageId;

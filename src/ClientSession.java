@@ -26,8 +26,7 @@ public class ClientSession {
     private final ArrayDeque<Protocolo.Message> outboundQueue = new ArrayDeque<>();
     private final Map<Integer, Task> tasks = new HashMap<>(); // requestId -> tarefa em curso
 
-    private String username;
-    private boolean authenticated = false;
+    private User user; // null até ao login
     private boolean isAdmin = false;
     private boolean closed = false;
 
@@ -48,10 +47,11 @@ public class ClientSession {
         writerThread.start();
     }
 
-    public String getUsername() {
+    // Devolve null se ainda não fez login.
+    public User getUser() {
         sessionLock.lock();
         try {
-            return username;
+            return user;
         } finally {
             sessionLock.unlock();
         }
@@ -81,9 +81,10 @@ public class ClientSession {
         }
     }
 
-    // A resposta final de uma tarefa. Nunca espera, mesmo com a fila cheia, para que um cliente
-    // lento não prenda as threads dos agentes. A fila não cresce sem limite, porque cada tarefa
-    // só tem uma resposta e continua a contar para o máximo até essa resposta ser escrita.
+    // A resposta final e as notificações de uma tarefa. Nunca espera, mesmo com a fila cheia, para
+    // que um cliente lento não prenda as threads dos agentes. A fila não cresce sem limite, porque
+    // cada tarefa só tem uma resposta, cada etapa só bloqueia uma vez, e a tarefa continua a contar
+    // para o máximo até a resposta ser escrita.
     public void enqueueTaskResponse(Protocolo.Message msg) {
         sessionLock.lock();
         try {
@@ -151,7 +152,7 @@ public class ClientSession {
         boolean admin;
         sessionLock.lock();
         try {
-            isAuth = authenticated;
+            isAuth = user != null;
             admin = isAdmin;
         } finally {
             sessionLock.unlock();
@@ -175,6 +176,9 @@ public class ClientSession {
             addAgent(reqId, msg.getPayload());
         } else if (type == Protocolo.MessageType.SUBMIT_TASK) {
             submitTask(reqId, msg.getPayload());
+        } else if (type == Protocolo.MessageType.NEW_CLIENT_WINDOW
+                || type == Protocolo.MessageType.NEW_INSTITUTION_WINDOW) {
+            startNewWindow(reqId, type, Protocolo.decodeString(msg.getPayload()));
         } else {
             reply(reqId, false, "Operação ainda não suportada neste bloco: " + type);
         }
@@ -182,11 +186,12 @@ public class ClientSession {
 
     // Cada ligação só faz um login, e cada utilizador só pode ter uma ligação.
     private void login(int reqId, AuthData auth) throws IOException, InterruptedException {
-        if (getUsername() != null) {
+        if (getUser() != null) {
             reply(reqId, false, "Esta ligação já está autenticada.");
             return;
         }
-        if (!server.authenticate(auth.user, auth.pass)) {
+        User account = server.authenticate(auth.user, auth.pass);
+        if (account == null) {
             reply(reqId, false, "Credenciais inválidas.");
             return;
         }
@@ -197,8 +202,7 @@ public class ClientSession {
         boolean alreadyClosed;
         sessionLock.lock();
         try {
-            username = auth.user;
-            authenticated = true;
+            user = account;
             isAdmin = server.isAdmin(auth.user);
             alreadyClosed = closed;
         } finally {
@@ -220,6 +224,22 @@ public class ClientSession {
         } catch (IllegalArgumentException e) {
             reply(reqId, false, "Tarefa recusada: " + e.getMessage());
         }
+    }
+
+    // Nova janela de tokens para um cliente ou para uma instituição, conforme o tipo do pedido.
+    private void startNewWindow(int reqId, Protocolo.MessageType type, String name)
+            throws IOException, InterruptedException {
+        try {
+            if (type == Protocolo.MessageType.NEW_CLIENT_WINDOW) {
+                server.startNewClientWindow(name);
+            } else {
+                server.startNewInstitutionWindow(name);
+            }
+        } catch (IllegalArgumentException e) {
+            reply(reqId, false, "Não foi possível iniciar a janela: " + e.getMessage());
+            return;
+        }
+        reply(reqId, true, "Nova janela iniciada.");
     }
 
     private void addAgent(int reqId, byte[] payload) throws IOException, InterruptedException {
@@ -260,7 +280,9 @@ public class ClientSession {
                     sessionLock.unlock();
                 }
                 msg.writeTo(out);
-                removeTask(msg.getRequestId());
+                if (!msg.getType().isNotification()) {
+                    removeTask(msg.getRequestId());
+                }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

@@ -1,10 +1,12 @@
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.locks.ReentrantLock;
 
 public class CoordinatorServer {
@@ -14,10 +16,13 @@ public class CoordinatorServer {
     private final int maxOutboundQueueSize;
     private final long agentReconnectTimeoutMs;
     private final int maxTasksInProgress;
+    private final int tokenCostT;
+    private final int defaultLC;
+    private final int defaultLI;
 
     private final ReentrantLock accountsLock = new ReentrantLock();
-    private final Map<String, String> usersPassword = new HashMap<>();
-    private final Map<String, String> usersInstitution = new HashMap<>();
+    private final Map<String, User> users = new HashMap<>();
+    private final Map<String, Institution> institutions = new HashMap<>();
 
     private final ReentrantLock clientsLock = new ReentrantLock();
     private final Map<String, ClientSession> activeClients = new HashMap<>();
@@ -26,13 +31,16 @@ public class CoordinatorServer {
     private final Map<String, StageTypeQueue> stageQueues = new HashMap<>();
 
     public CoordinatorServer(int port, int maxOutboundQueueSize, String adminPassword, long agentReconnectTimeoutMs,
-            int maxTasksInProgress) {
+            int maxTasksInProgress, int tokenCostT, int defaultLC, int defaultLI) {
         this.port = port;
         this.maxOutboundQueueSize = maxOutboundQueueSize;
         this.agentReconnectTimeoutMs = agentReconnectTimeoutMs;
         this.maxTasksInProgress = maxTasksInProgress;
+        this.tokenCostT = tokenCostT;
+        this.defaultLC = defaultLC;
+        this.defaultLI = defaultLI;
         // A conta do administrador já existe, por isso ninguém se pode registar com esse nome.
-        usersPassword.put(ADMIN, adminPassword);
+        users.put(ADMIN, new User(ADMIN, adminPassword, null, 0));
     }
 
     public void start() throws IOException {
@@ -46,25 +54,32 @@ public class CoordinatorServer {
         }
     }
 
+    // Cria a conta e, se for o primeiro cliente da instituição, também a instituição.
     public boolean registerUser(String user, String pass, String inst) {
         accountsLock.lock();
         try {
-            if (user == null || user.isBlank() || usersPassword.containsKey(user)) {
+            if (user == null || user.isBlank() || users.containsKey(user)) {
                 return false;
             }
-            usersPassword.put(user, pass);
-            usersInstitution.put(user, (inst == null || inst.isBlank()) ? "default" : inst);
+            String instName = (inst == null || inst.isBlank()) ? "default" : inst;
+            Institution institution = institutions.get(instName);
+            if (institution == null) {
+                institution = new Institution(instName, defaultLI, tokenCostT);
+                institutions.put(instName, institution);
+            }
+            users.put(user, new User(user, pass, institution, defaultLC));
             return true;
         } finally {
             accountsLock.unlock();
         }
     }
 
-    public boolean authenticate(String user, String pass) {
+    // Devolve null se o utilizador não existir ou a password estiver errada.
+    public User authenticate(String user, String pass) {
         accountsLock.lock();
         try {
-            String expected = usersPassword.get(user);
-            return expected != null && expected.equals(pass);
+            User account = users.get(user);
+            return (account != null && account.getPassword().equals(pass)) ? account : null;
         } finally {
             accountsLock.unlock();
         }
@@ -85,11 +100,11 @@ public class CoordinatorServer {
     }
 
     public void disconnectClient(ClientSession session) {
-        String user = session.getUsername();
+        User user = session.getUser();
         if (user != null) {
             clientsLock.lock();
             try {
-                activeClients.remove(user, session);
+                activeClients.remove(user.getUsername(), session);
             } finally {
                 clientsLock.unlock();
             }
@@ -101,7 +116,7 @@ public class CoordinatorServer {
     }
 
     public List<String> getClientState(ClientSession session) {
-        return List.of("user=" + session.getUsername(), "tasks=0", "usage=0");
+        return List.of("user=" + session.getUser().getUsername(), "tasks=0", "usage=0");
     }
 
     public List<String> getAdminState() {
@@ -147,6 +162,9 @@ public class CoordinatorServer {
 
     // Aceita a tarefa e arranca a primeira etapa. Lança IllegalArgumentException se for recusada.
     public void submitTask(ClientSession session, int reqId, Graph graph, List<String> input) {
+        if (isAdmin(session.getUser().getUsername())) {
+            throw new IllegalArgumentException("o administrador não submete tarefas.");
+        }
         graph.validate();
         for (String stageType : graph.getStages().values()) {
             StageTypeQueue queue = findQueue(stageType);
@@ -162,13 +180,79 @@ public class CoordinatorServer {
         dispatchStage(task.getEntryStage());
     }
 
-    // Põe na fila do seu tipo uma etapa que já pode ser executada.
-    // POR FAZER (tokens): reservar aqui os tokens, e só pôr na fila se houver saldo.
-    private void dispatchStage(Stage stage) {
+    // Trata uma etapa que já pode ser executada: se houver tokens vai para a fila, senão fica bloqueada.
+    public void dispatchStage(Stage stage) {
+        Task task = stage.getTask();
+        Institution institution = task.getUser().getInstitution();
+        if (institution.tryReserve(stage)) {
+            resumeStages(enqueueReserved(stage));
+            return;
+        }
+        task.onStageBlocked();
+        if (task.isFinished()) {
+            // A tarefa foi cancelada entretanto e pode já não ter visto esta etapa na lista.
+            institution.removeBlocked(stage);
+        }
+    }
+
+    // Põe na fila etapas que estavam bloqueadas e que já têm os tokens reservados.
+    // Pôr uma na fila pode libertar outras (se a tarefa dela tiver sido cancelada), e por isso
+    // há aqui uma lista do que falta tratar.
+    public void resumeStages(List<Stage> stages) {
+        Queue<Stage> pending = new ArrayDeque<>(stages);
+        while (!pending.isEmpty()) {
+            Stage stage = pending.remove();
+            stage.getTask().onStageResumed();
+            pending.addAll(enqueueReserved(stage));
+        }
+    }
+
+    // Põe na fila do seu tipo uma etapa com tokens reservados. Se já não for para executar, devolve
+    // os tokens. O resultado são as etapas bloqueadas que ficaram com eles.
+    private List<Stage> enqueueReserved(Stage stage) {
+        Task task = stage.getTask();
+        Institution institution = task.getUser().getInstitution();
         StageTypeQueue queue = findQueue(stage.getStageType());
         if (!queue.enqueueReady(stage)) {
-            cancelTask(stage.getTask(), "Já não há agentes do tipo " + stage.getStageType() + ".");
+            List<Stage> freed = new ArrayList<>(institution.releaseReservation(stage));
+            freed.addAll(abortTask(task, "Já não há agentes do tipo " + stage.getStageType() + "."));
+            return freed;
         }
+        if (task.isFinished() && queue.removeReady(stage)) {
+            // A tarefa foi cancelada antes de a etapa chegar à fila.
+            return institution.releaseReservation(stage);
+        }
+        return List.of();
+    }
+
+    // Nova janela só para este cliente. Lança IllegalArgumentException se não existir.
+    public void startNewClientWindow(String username) {
+        User user;
+        accountsLock.lock();
+        try {
+            user = users.get(username);
+        } finally {
+            accountsLock.unlock();
+        }
+        if (user == null || isAdmin(username)) {
+            throw new IllegalArgumentException("não existe o cliente " + username + ".");
+        }
+        resumeStages(user.getInstitution().resetClientWindow(user));
+    }
+
+    // Nova janela só para esta instituição. Lança IllegalArgumentException se não existir.
+    public void startNewInstitutionWindow(String name) {
+        Institution institution;
+        accountsLock.lock();
+        try {
+            institution = institutions.get(name);
+        } finally {
+            accountsLock.unlock();
+        }
+        if (institution == null) {
+            throw new IllegalArgumentException("não existe a instituição " + name + ".");
+        }
+        resumeStages(institution.resetInstitutionWindow());
     }
 
     // Devolve null se nunca houve agentes deste tipo.
@@ -184,14 +268,28 @@ public class CoordinatorServer {
     // Termina a tarefa com erro. Não faz nada se ela já tiver acabado.
     // As etapas que estão num agente acabam, mas o seu output é ignorado.
     public void cancelTask(Task task, String reason) {
+        resumeStages(abortTask(task, reason));
+    }
+
+    // Faz o trabalho do cancelTask, mas só devolve as etapas de outras tarefas que ficaram com os
+    // tokens desta, em vez de as pôr logo na fila.
+    private List<Stage> abortTask(Task task, String reason) {
+        List<Stage> freed = new ArrayList<>();
         if (!task.finish()) {
-            return;
+            return freed;
+        }
+        Institution institution = task.getUser().getInstitution();
+        // Primeiro as bloqueadas, para não ficarem com os tokens que se devolvem a seguir.
+        for (Stage stage : task.getStages()) {
+            institution.removeBlocked(stage);
         }
         for (Stage stage : task.getStages()) {
-            StageTypeQueue queue = findQueue(stage.getStageType());
-            queue.removeReady(stage);
+            if (findQueue(stage.getStageType()).removeReady(stage)) {
+                freed.addAll(institution.releaseReservation(stage));
+            }
         }
         sendTaskError(task, reason);
+        return freed;
     }
 
     private void sendTaskResult(Task task, List<String> output) {
@@ -221,10 +319,16 @@ public class CoordinatorServer {
 
     // Os AgentWorkers chamam os três métodos seguintes.
 
-    // Chama-se antes de enviar a etapa ao agente. Devolve false se a tarefa já foi cancelada.
-    // POR FAZER (tokens): gastar os tokens reservados. Uma etapa repetida não paga outra vez.
+    // Chama-se antes de enviar a etapa ao agente: gasta os tokens reservados.
+    // Se a tarefa já foi cancelada, devolve-os e o resultado é false.
     public boolean stageSent(Stage stage) {
-        return !stage.getTask().isFinished();
+        Institution institution = stage.getTask().getUser().getInstitution();
+        if (stage.getTask().isFinished()) {
+            resumeStages(institution.releaseReservation(stage));
+            return false;
+        }
+        institution.commitConsumption(stage);
+        return true;
     }
 
     // Avança a tarefa e põe na fila as etapas que só esperavam por esta.
@@ -266,6 +370,10 @@ public class CoordinatorServer {
         String adminPassword = args.length > 2 ? args[2] : "admin";
         long agentReconnectTimeoutMs = args.length > 3 ? Long.parseLong(args[3]) : 30000;
         int maxTasksInProgress = args.length > 4 ? Integer.parseInt(args[4]) : 32;
-        new CoordinatorServer(port, queueLimit, adminPassword, agentReconnectTimeoutMs, maxTasksInProgress).start();
+        int tokenCostT = args.length > 5 ? Integer.parseInt(args[5]) : 1;
+        int limitLC = args.length > 6 ? Integer.parseInt(args[6]) : 100;
+        int limitLI = args.length > 7 ? Integer.parseInt(args[7]) : 150;
+        new CoordinatorServer(port, queueLimit, adminPassword, agentReconnectTimeoutMs, maxTasksInProgress,
+                tokenCostT, limitLC, limitLI).start();
     }
 }

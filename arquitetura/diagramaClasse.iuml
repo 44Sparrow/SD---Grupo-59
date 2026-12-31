@@ -43,6 +43,7 @@ package "Biblioteca Cliente" {
     interface NotificationListener {
         + onTaskBlocked(taskName) : void
         + onTaskResumed(taskName) : void
+        + onConnectionLost() : void
     }
 
     ClientStub "1" -- "1" NotificationListener : listener

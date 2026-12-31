@@ -11,9 +11,11 @@ import java.util.Map;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
+// Chamados pela thread de leitura, por isso não podem fazer pedidos ao servidor nem demorar.
 interface NotificationListener {
     void onTaskBlocked(String taskName);
     void onTaskResumed(String taskName);
+    void onConnectionLost(); // não é chamado quando é o próprio cliente a fechar a ligação
 }
 
 class PendingRequest {
@@ -103,6 +105,16 @@ public class ClientStub {
         sendAndWait(Protocolo.MessageType.ADD_AGENT, null, payload);
     }
 
+    // Põe a zero os tokens gastos por um cliente (não mexe nos da instituição).
+    public void startNewClientWindow(String user) throws IOException {
+        sendAndWait(Protocolo.MessageType.NEW_CLIENT_WINDOW, null, Protocolo.encodeString(user));
+    }
+
+    // Põe a zero os tokens gastos por uma instituição (não mexe nos dos seus clientes).
+    public void startNewInstitutionWindow(String inst) throws IOException {
+        sendAndWait(Protocolo.MessageType.NEW_INSTITUTION_WINDOW, null, Protocolo.encodeString(inst));
+    }
+
     private Protocolo.Message sendAndWait(Protocolo.MessageType type, String taskName, byte[] payload)
             throws IOException {
         int reqId;
@@ -175,18 +187,8 @@ public class ClientStub {
                 Protocolo.Message msg = Protocolo.Message.readFrom(in);
                 Protocolo.MessageType type = msg.getType();
 
-                if (type == Protocolo.MessageType.NOTIFY_TASK_BLOCKED) {
-                    String taskName = Protocolo.decodeString(msg.getPayload());
-                    if (listener != null) {
-                        listener.onTaskBlocked(taskName);
-                    }
-                    continue;
-                }
-                if (type == Protocolo.MessageType.NOTIFY_TASK_RESUMED) {
-                    String taskName = Protocolo.decodeString(msg.getPayload());
-                    if (listener != null) {
-                        listener.onTaskResumed(taskName);
-                    }
+                if (type.isNotification()) {
+                    notifyListener(msg);
                     continue;
                 }
 
@@ -212,14 +214,38 @@ public class ClientStub {
         } catch (IOException e) {
             failureReason = "Erro de leitura: " + e.getMessage();
         } finally {
-            failAllPending(failureReason);
+            boolean lost = failAllPending(failureReason);
             closeQuietly();
+            if (lost && listener != null) {
+                listener.onConnectionLost();
+            }
         }
     }
 
-    private void failAllPending(String reason) {
+    // A notificação só traz o requestId: é aqui que se descobre o nome da tarefa.
+    private void notifyListener(Protocolo.Message msg) {
+        PendingRequest pending;
         pendingLock.lock();
         try {
+            pending = pendingRequests.get(msg.getRequestId());
+        } finally {
+            pendingLock.unlock();
+        }
+        if (pending == null || listener == null) {
+            return;
+        }
+        if (msg.getType() == Protocolo.MessageType.NOTIFY_TASK_BLOCKED) {
+            listener.onTaskBlocked(pending.taskName);
+        } else {
+            listener.onTaskResumed(pending.taskName);
+        }
+    }
+
+    // Acorda com erro todas as threads à espera. Devolve false se a ligação já estava fechada.
+    private boolean failAllPending(String reason) {
+        pendingLock.lock();
+        try {
+            boolean wasOpen = !closed;
             closed = true;
             for (PendingRequest pending : pendingRequests.values()) {
                 pending.failed = true;
@@ -227,6 +253,7 @@ public class ClientStub {
                 pending.responseReady.signal();
             }
             pendingRequests.clear();
+            return wasOpen;
         } finally {
             pendingLock.unlock();
         }

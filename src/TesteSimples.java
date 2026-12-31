@@ -16,6 +16,11 @@ public class TesteSimples {
             public void onTaskResumed(String taskName) {
                 System.out.println("[RESUMED] " + taskName);
             }
+
+            @Override
+            public void onConnectionLost() {
+                System.out.println("[LIGAÇÃO PERDIDA]");
+            }
         });
         ClientStub admin = new ClientStub();
         admin.connect(host, port, null);

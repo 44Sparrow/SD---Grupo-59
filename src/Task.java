@@ -8,16 +8,19 @@ import java.util.concurrent.locks.ReentrantLock;
 public class Task {
     private final int requestId;
     private final ClientSession owner;
+    private final User user; // quem paga os tokens
     private final List<Stage> stages = new ArrayList<>();
     private Stage entryStage;
 
     private final ReentrantLock taskLock = new ReentrantLock();
     private boolean finished = false;
+    private int blockedCount = 0; // etapas bloqueadas por falta de tokens
 
     // O grafo já tem de estar validado.
     public Task(int requestId, ClientSession owner, Graph graph, List<String> input) {
         this.requestId = requestId;
         this.owner = owner;
+        this.user = owner.getUser();
 
         Map<String, Integer> predecessors = graph.countPredecessors();
         Map<String, Stage> byId = new HashMap<>();
@@ -43,6 +46,10 @@ public class Task {
 
     public ClientSession getOwner() {
         return owner;
+    }
+
+    public User getUser() {
+        return user;
     }
 
     public List<Stage> getStages() {
@@ -72,6 +79,40 @@ public class Task {
         } finally {
             taskLock.unlock();
         }
+    }
+
+    // Uma etapa ficou bloqueada. O cliente só é avisado na primeira.
+    public void onStageBlocked() {
+        taskLock.lock();
+        try {
+            blockedCount++;
+            if (blockedCount == 1 && !finished) {
+                notifyOwner(Protocolo.MessageType.NOTIFY_TASK_BLOCKED);
+            }
+        } finally {
+            taskLock.unlock();
+        }
+    }
+
+    // Uma etapa deixou de estar bloqueada. O cliente só é avisado quando já não resta nenhuma.
+    // Pode ser chamado antes do onStageBlocked da mesma etapa, se a nova janela começar nesse instante.
+    // O contador passa então por -1 e volta a 0, sem avisos.
+    public void onStageResumed() {
+        taskLock.lock();
+        try {
+            blockedCount--;
+            if (blockedCount == 0 && !finished) {
+                notifyOwner(Protocolo.MessageType.NOTIFY_TASK_RESUMED);
+            }
+        } finally {
+            taskLock.unlock();
+        }
+    }
+
+    // Chama-se com o lock da tarefa, para os avisos seguirem pela ordem certa e nunca depois da resposta.
+    // Só põe a mensagem na fila de saída: quem escreve no socket é a thread de escrita do cliente.
+    private void notifyOwner(Protocolo.MessageType type) {
+        owner.enqueueTaskResponse(new Protocolo.Message(requestId, type, null));
     }
 
     // Se ainda falta executar alguma etapa deste tipo.

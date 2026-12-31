@@ -43,6 +43,10 @@ public class Protocolo {
             return code >= 10 && code < 20;
         }
 
+        public boolean isNotification() {
+            return this == NOTIFY_TASK_BLOCKED || this == NOTIFY_TASK_RESUMED;
+        }
+
         public static MessageType fromCode(int code) throws IOException {
             for (MessageType t : values()) {
                 if (t.code == code) {
