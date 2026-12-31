@@ -130,6 +130,45 @@ public class Task {
         }
     }
 
+    // O número, o estado e o progresso da tarefa, em texto.
+    public String describe() {
+        taskLock.lock();
+        try {
+            int done = 0;
+            for (Stage stage : stages) {
+                if (stage.isCompleted()) {
+                    done++;
+                }
+            }
+            String state = "em curso";
+            if (finished) {
+                state = "terminada, resposta a ser enviada";
+            } else if (blockedCount > 0) {
+                state = "bloqueada por falta de tokens";
+            }
+            return "Tarefa " + requestId + ": " + state + ", " + done + " de " + stages.size() + " etapas";
+        } finally {
+            taskLock.unlock();
+        }
+    }
+
+    // Soma a cada tipo as etapas desta tarefa que ainda esperam por outras.
+    public void countWaiting(Map<String, Integer> countByType) {
+        taskLock.lock();
+        try {
+            if (finished) {
+                return; // Foi cancelada: as que faltavam já não vão correr.
+            }
+            for (Stage stage : stages) {
+                if (stage.isWaiting()) {
+                    countByType.merge(stage.getStageType(), 1, Integer::sum);
+                }
+            }
+        } finally {
+            taskLock.unlock();
+        }
+    }
+
     // Só devolve true à primeira thread que a chama, para o cliente receber uma única resposta.
     public boolean finish() {
         taskLock.lock();

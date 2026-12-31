@@ -2,6 +2,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
 // Uma instituição: os seus tokens, os dos seus clientes e as etapas bloqueadas por falta deles.
@@ -105,6 +106,51 @@ public class Institution {
         try {
             user.consumed = 0;
             return retryBlocked();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Os tokens usados pelo cliente e pela instituição, em texto. O uso soma o consumo e as reservas.
+    public List<String> getUsage(User user) {
+        lock.lock();
+        try {
+            return List.of(
+                    "Tokens do cliente: " + (user.consumed + user.reserved) + " de " + user.limitLC,
+                    "Tokens da instituição " + name + ": " + (consumed + reserved) + " de " + limitLI);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Para o administrador, que vê o consumo e as reservas em separado.
+    public String describeTokens() {
+        lock.lock();
+        try {
+            return "Instituição " + name + ": " + consumed + " gastos, " + reserved + " reservados, limite " + limitLI;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // O mesmo para um dos seus clientes.
+    public String describeTokens(User user) {
+        lock.lock();
+        try {
+            return "Cliente " + user.getUsername() + " (" + name + "): " + user.consumed + " gastos, "
+                    + user.reserved + " reservados, limite " + user.limitLC;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Soma a cada tipo de etapa as que estão aqui bloqueadas.
+    public void countBlocked(Map<String, Integer> countByType) {
+        lock.lock();
+        try {
+            for (Stage stage : blockedStages) {
+                countByType.merge(stage.getStageType(), 1, Integer::sum);
+            }
         } finally {
             lock.unlock();
         }

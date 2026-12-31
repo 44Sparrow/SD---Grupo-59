@@ -100,6 +100,31 @@ public class StageTypeQueue {
         }
     }
 
+    // Os agentes deste tipo, em texto.
+    public List<String> describeAgents() {
+        List<String> state = new ArrayList<>();
+        lock.lock();
+        try {
+            for (AgentInfo agent : agents) {
+                String status = agent.status == AgentStatus.ACTIVE ? "ativo" : "em remoção";
+                state.add("Agente " + stageType + " em " + agent.host + ":" + agent.port + ": " + status + ", "
+                        + agent.busyConnections + " de " + agent.maxConcurrencyN + " ligações ocupadas");
+            }
+            return state;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public int countReady() {
+        lock.lock();
+        try {
+            return readyQueue.size();
+        } finally {
+            lock.unlock();
+        }
+    }
+
     // A partir daqui, os workers deste agente não recebem mais etapas.
     // Devolve false se o agente já estava a ser removido.
     public boolean startRemoval(AgentInfo agent, ClientSession admin, int reqId) {

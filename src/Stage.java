@@ -56,6 +56,11 @@ public class Stage {
         return pendingPredecessors == 0;
     }
 
+    // Se ainda espera pelo output de outras etapas.
+    boolean isWaiting() {
+        return pendingPredecessors > 0;
+    }
+
     boolean isCompleted() {
         return completed;
     }

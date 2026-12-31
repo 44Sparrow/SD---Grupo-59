@@ -115,14 +115,80 @@ public class CoordinatorServer {
         }
     }
 
+    // O que o cliente pode ver: os seus tokens, os da sua instituição e as suas tarefas em curso.
     public List<String> getClientState(ClientSession session) {
-        return List.of("user=" + session.getUser().getUsername(), "tasks=0", "usage=0");
+        User user = session.getUser();
+        List<String> state = new ArrayList<>();
+        state.add("Utilizador: " + user.getUsername());
+        if (!isAdmin(user.getUsername())) { // O administrador não tem tokens nem instituição.
+            state.addAll(user.getInstitution().getUsage(user));
+        }
+        for (Task task : session.getTasks()) {
+            state.add(task.describe());
+        }
+        return state;
     }
 
+    // O que o administrador pode ver: os agentes, as etapas de cada tipo, e os tokens e tarefas de todos.
+    // Copia uma zona de cada vez, sem parar o servidor.
     public List<String> getAdminState() {
+        List<Institution> allInstitutions;
+        List<User> allUsers;
+        accountsLock.lock();
+        try {
+            allInstitutions = new ArrayList<>(institutions.values());
+            allUsers = new ArrayList<>(users.values());
+        } finally {
+            accountsLock.unlock();
+        }
+        List<StageTypeQueue> allQueues;
+        queuesLock.lock();
+        try {
+            allQueues = new ArrayList<>(stageQueues.values());
+        } finally {
+            queuesLock.unlock();
+        }
+        List<Task> allTasks = new ArrayList<>();
+        for (ClientSession session : getActiveSessions()) {
+            allTasks.addAll(session.getTasks());
+        }
+
+        // Quantas etapas de cada tipo esperam por outras e quantas estão bloqueadas.
+        Map<String, Integer> waiting = new HashMap<>();
+        for (Task task : allTasks) {
+            task.countWaiting(waiting);
+        }
+        Map<String, Integer> blocked = new HashMap<>();
+        for (Institution institution : allInstitutions) {
+            institution.countBlocked(blocked);
+        }
+
+        List<String> state = new ArrayList<>();
+        for (StageTypeQueue queue : allQueues) {
+            String type = queue.getStageType();
+            state.addAll(queue.describeAgents());
+            state.add("Etapas " + type + ": " + waiting.getOrDefault(type, 0) + " à espera de outras, "
+                    + queue.countReady() + " prontas, " + blocked.getOrDefault(type, 0) + " bloqueadas");
+        }
+        for (Institution institution : allInstitutions) {
+            state.add(institution.describeTokens());
+        }
+        for (User user : allUsers) {
+            if (!isAdmin(user.getUsername())) {
+                state.add(user.getInstitution().describeTokens(user));
+            }
+        }
+        for (Task task : allTasks) {
+            state.add("Cliente " + task.getUser().getUsername() + ", " + task.describe());
+        }
+        return state;
+    }
+
+    // Cópia, para se poder percorrer sem o lock.
+    private List<ClientSession> getActiveSessions() {
         clientsLock.lock();
         try {
-            return List.of("activeClients=" + activeClients.size());
+            return new ArrayList<>(activeClients.values());
         } finally {
             clientsLock.unlock();
         }
@@ -348,14 +414,7 @@ public class CoordinatorServer {
 
     // Dá erro às tarefas que precisam deste tipo de etapa, porque já não há agentes.
     public void cancelTasksOfType(String stageType) {
-        List<ClientSession> sessions;
-        clientsLock.lock();
-        try {
-            sessions = new ArrayList<>(activeClients.values());
-        } finally {
-            clientsLock.unlock();
-        }
-        for (ClientSession session : sessions) {
+        for (ClientSession session : getActiveSessions()) {
             for (Task task : session.getTasks()) {
                 if (task.needsType(stageType)) {
                     cancelTask(task, "Já não há agentes do tipo " + stageType + ".");
