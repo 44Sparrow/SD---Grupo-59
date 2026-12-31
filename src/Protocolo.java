@@ -5,6 +5,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public class Protocolo {
     public static final int MAX_PAYLOAD_BYTES = 16 * 1024 * 1024; // 16 MB
@@ -169,6 +170,45 @@ public class Protocolo {
     return baos.toByteArray();
 }
 
+    // O conteúdo de um pedido SUBMIT_TASK.
+    public record TaskData(Graph graph, List<String> input) {}
 
+    // Formato: nº de etapas, (id, tipo) de cada uma, nº de ligações, (origem, destino) de cada uma, input.
+    public static byte[] encodeTask(Graph graph, List<String> input) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (DataOutputStream dos = new DataOutputStream(baos)) {
+            int links = 0;
+            dos.writeInt(graph.getStages().size());
+            for (Map.Entry<String, String> stage : graph.getStages().entrySet()) {
+                dos.writeUTF(stage.getKey());
+                dos.writeUTF(stage.getValue());
+                links += graph.getSuccessors(stage.getKey()).size();
+            }
+            dos.writeInt(links);
+            for (String from : graph.getStages().keySet()) {
+                for (String to : graph.getSuccessors(from)) {
+                    dos.writeUTF(from);
+                    dos.writeUTF(to);
+                }
+            }
+            dos.write(encodeStringList(input));
+        }
+        return baos.toByteArray();
+    }
 
+    // Lança IllegalArgumentException se houver etapas repetidas ou ligações inválidas.
+    public static TaskData decodeTask(byte[] data) throws IOException {
+        try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(data))) {
+            Graph graph = new Graph();
+            int stages = dis.readInt();
+            for (int i = 0; i < stages; i++) {
+                graph.addStage(dis.readUTF(), dis.readUTF());
+            }
+            int links = dis.readInt();
+            for (int i = 0; i < links; i++) {
+                graph.addLink(dis.readUTF(), dis.readUTF());
+            }
+            return new TaskData(graph, decodeStringList(dis.readAllBytes()));
+        }
+    }
 }

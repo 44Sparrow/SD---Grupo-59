@@ -77,6 +77,17 @@ public class ClientStub {
         sendAndWait(Protocolo.MessageType.LOGIN, null, payload);
     }
 
+    // Envia uma tarefa e espera pelo resultado. O taskName só serve para a identificar nas notificações.
+    // Lança IOException se a tarefa for recusada, der erro ou se a ligação cair.
+    public List<String> submitTask(String taskName, Graph graph, List<String> input) throws IOException {
+        byte[] payload = Protocolo.encodeTask(graph, input);
+        if (payload.length > Protocolo.MAX_PAYLOAD_BYTES) {
+            throw new IOException("A tarefa é demasiado grande.");
+        }
+        Protocolo.Message resp = sendAndWait(Protocolo.MessageType.SUBMIT_TASK, taskName, payload);
+        return Protocolo.decodeStringList(resp.getPayload());
+    }
+
     public List<String> queryState() throws IOException {
         Protocolo.Message resp = sendAndWait(Protocolo.MessageType.QUERY_CLIENT_STATE, null, new byte[0]);
         return Protocolo.decodeStringList(resp.getPayload());

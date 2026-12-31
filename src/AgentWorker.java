@@ -39,7 +39,9 @@ public class AgentWorker implements Runnable {
     }
 
     private void runStage(Stage stage) throws InterruptedException {
-        server.stageSent(stage);
+        if (!server.stageSent(stage)) {
+            return; // A tarefa foi cancelada enquanto a etapa estava na fila.
+        }
 
         List<String> output;
         try {

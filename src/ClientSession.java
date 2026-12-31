@@ -7,6 +7,10 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.net.Socket;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -14,11 +18,13 @@ public class ClientSession {
     private final CoordinatorServer server;
     private final Socket socket;
     private final int outboundLimit;
+    private final int maxTasksInProgress;
 
     private final ReentrantLock sessionLock = new ReentrantLock();
     private final Condition queueNotEmpty = sessionLock.newCondition();
     private final Condition queueNotFull = sessionLock.newCondition();
-    private final ArrayDeque<Protocolo.Message> outboundQueue = new ArrayDeque<>();
+    private final ArrayDeque<Outbound> outboundQueue = new ArrayDeque<>();
+    private final Map<Integer, Task> tasks = new HashMap<>(); // requestId -> tarefa em curso
 
     private String username;
     private boolean authenticated = false;
@@ -28,10 +34,11 @@ public class ClientSession {
     private final Thread readerThread;
     private final Thread writerThread;
 
-    public ClientSession(CoordinatorServer server, Socket socket, int outboundLimit) {
+    public ClientSession(CoordinatorServer server, Socket socket, int outboundLimit, int maxTasksInProgress) {
         this.server = server;
         this.socket = socket;
         this.outboundLimit = outboundLimit;
+        this.maxTasksInProgress = maxTasksInProgress;
         this.readerThread = new Thread(this::readerLoop, "session-reader-" + socket.getPort());
         this.writerThread = new Thread(this::writerLoop, "session-writer-" + socket.getPort());
     }
@@ -50,6 +57,52 @@ public class ClientSession {
         }
     }
 
+    // Lança IllegalArgumentException se a tarefa não puder ser aceite.
+    public void addTask(Task task) {
+        sessionLock.lock();
+        try {
+            if (closed) {
+                throw new IllegalArgumentException("a ligação foi fechada.");
+            }
+            if (tasks.size() >= maxTasksInProgress) {
+                throw new IllegalArgumentException("já tem " + maxTasksInProgress + " tarefas em curso.");
+            }
+            if (tasks.containsKey(task.getRequestId())) {
+                throw new IllegalArgumentException("já existe uma tarefa com esse número de pedido.");
+            }
+            tasks.put(task.getRequestId(), task);
+        } finally {
+            sessionLock.unlock();
+        }
+    }
+
+    // Cópia, para se poder percorrer sem o lock.
+    public List<Task> getTasks() {
+        sessionLock.lock();
+        try {
+            return new ArrayList<>(tasks.values());
+        } finally {
+            sessionLock.unlock();
+        }
+    }
+
+    // A resposta final de uma tarefa. Nunca espera, mesmo com a fila cheia, para que um cliente
+    // lento não prenda as threads dos agentes. A fila não cresce sem limite, porque cada tarefa
+    // só tem uma resposta e continua a contar para o máximo até essa resposta ser escrita.
+    public void enqueueTaskResponse(Task task, Protocolo.Message msg) {
+        sessionLock.lock();
+        try {
+            if (closed) {
+                return;
+            }
+            outboundQueue.addLast(new Outbound(msg, task));
+            queueNotEmpty.signal();
+        } finally {
+            sessionLock.unlock();
+        }
+    }
+
+    // Espera se a fila estiver cheia, por isso só deve ser chamada pela thread de leitura deste cliente.
     public void enqueue(Protocolo.Message msg) throws InterruptedException {
         sessionLock.lock();
         try {
@@ -59,7 +112,7 @@ public class ClientSession {
             if (closed) {
                 return;
             }
-            outboundQueue.addLast(msg);
+            outboundQueue.addLast(new Outbound(msg, null));
             queueNotEmpty.signal();
         } finally {
             sessionLock.unlock();
@@ -106,7 +159,7 @@ public class ClientSession {
                 } finally {
                     sessionLock.unlock();
                 }
-                server.registerActiveSession(auth.user, this);
+                server.registerActiveSession(this);
                 reply(reqId, true, "Autenticado.");
             } else {
                 reply(reqId, false, "Credenciais inválidas.");
@@ -140,8 +193,20 @@ public class ClientSession {
             enqueue(new Protocolo.Message(reqId, Protocolo.MessageType.RESPONSE_OK, payload));
         } else if (type == Protocolo.MessageType.ADD_AGENT) {
             addAgent(reqId, msg.getPayload());
+        } else if (type == Protocolo.MessageType.SUBMIT_TASK) {
+            submitTask(reqId, msg.getPayload());
         } else {
             reply(reqId, false, "Operação ainda não suportada neste bloco: " + type);
+        }
+    }
+
+    // Só responde já se a tarefa for recusada. Caso contrário, a resposta segue quando ela acabar.
+    private void submitTask(int reqId, byte[] payload) throws IOException, InterruptedException {
+        try {
+            Protocolo.TaskData data = Protocolo.decodeTask(payload);
+            server.submitTask(this, reqId, data.graph(), data.input());
+        } catch (IllegalArgumentException e) {
+            reply(reqId, false, "Tarefa recusada: " + e.getMessage());
         }
     }
 
@@ -168,7 +233,7 @@ public class ClientSession {
     private void writerLoop() {
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()))) {
             while (true) {
-                Protocolo.Message msg;
+                Outbound next;
                 sessionLock.lock();
                 try {
                     while (!closed && outboundQueue.isEmpty()) {
@@ -177,12 +242,15 @@ public class ClientSession {
                     if (closed && outboundQueue.isEmpty()) {
                         break;
                     }
-                    msg = outboundQueue.removeFirst();
+                    next = outboundQueue.removeFirst();
                     queueNotFull.signal();
                 } finally {
                     sessionLock.unlock();
                 }
-                msg.writeTo(out);
+                next.msg().writeTo(out);
+                if (next.task() != null) {
+                    removeTask(next.task());
+                }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -190,6 +258,16 @@ public class ClientSession {
             System.err.println("Erro na escrita da sessão: " + e.getMessage());
         } finally {
             closeSession();
+        }
+    }
+
+    // Só depois de a resposta ser escrita é que a tarefa deixa de contar para o máximo.
+    private void removeTask(Task task) {
+        sessionLock.lock();
+        try {
+            tasks.remove(task.getRequestId());
+        } finally {
+            sessionLock.unlock();
         }
     }
 
@@ -211,6 +289,9 @@ public class ClientSession {
         } catch (IOException ignored) {
         }
     }
+
+    // Uma mensagem por escrever. A task só vem preenchida se for a resposta final de uma tarefa.
+    private record Outbound(Protocolo.Message msg, Task task) {}
 
     private record AuthData(String user, String pass, String inst) {}
 

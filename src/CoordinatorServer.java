@@ -3,8 +3,10 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 
 public class CoordinatorServer {
@@ -13,21 +15,25 @@ public class CoordinatorServer {
     private final int port;
     private final int maxOutboundQueueSize;
     private final long agentReconnectTimeoutMs;
+    private final int maxTasksInProgress;
 
     private final ReentrantLock accountsLock = new ReentrantLock();
     private final Map<String, String> usersPassword = new HashMap<>();
     private final Map<String, String> usersInstitution = new HashMap<>();
 
     private final ReentrantLock clientsLock = new ReentrantLock();
-    private final Map<String, ClientSession> activeClients = new HashMap<>();
+    // Um conjunto e não um mapa por nome, porque o mesmo utilizador pode ter mais do que uma sessão.
+    private final Set<ClientSession> activeClients = new HashSet<>();
 
     private final ReentrantLock queuesLock = new ReentrantLock();
     private final Map<String, StageTypeQueue> stageQueues = new HashMap<>();
 
-    public CoordinatorServer(int port, int maxOutboundQueueSize, String adminPassword, long agentReconnectTimeoutMs) {
+    public CoordinatorServer(int port, int maxOutboundQueueSize, String adminPassword, long agentReconnectTimeoutMs,
+            int maxTasksInProgress) {
         this.port = port;
         this.maxOutboundQueueSize = maxOutboundQueueSize;
         this.agentReconnectTimeoutMs = agentReconnectTimeoutMs;
+        this.maxTasksInProgress = maxTasksInProgress;
         // A conta do administrador já existe, por isso ninguém se pode registar com esse nome.
         usersPassword.put(ADMIN, adminPassword);
     }
@@ -37,7 +43,7 @@ public class CoordinatorServer {
             System.out.println("Coordenador à escuta na porta " + port);
             while (true) {
                 Socket socket = serverSocket.accept();
-                ClientSession session = new ClientSession(this, socket, maxOutboundQueueSize);
+                ClientSession session = new ClientSession(this, socket, maxOutboundQueueSize, maxTasksInProgress);
                 session.start();
             }
         }
@@ -71,24 +77,25 @@ public class CoordinatorServer {
         return ADMIN.equals(user);
     }
 
-    public void registerActiveSession(String username, ClientSession session) {
+    public void registerActiveSession(ClientSession session) {
         clientsLock.lock();
         try {
-            activeClients.put(username, session);
+            activeClients.add(session);
         } finally {
             clientsLock.unlock();
         }
     }
 
     public void disconnectClient(ClientSession session) {
-        String user = session.getUsername();
-        if (user != null) {
-            clientsLock.lock();
-            try {
-                activeClients.remove(user, session);
-            } finally {
-                clientsLock.unlock();
-            }
+        clientsLock.lock();
+        try {
+            activeClients.remove(session);
+        } finally {
+            clientsLock.unlock();
+        }
+        // Ninguém vai receber os resultados destas tarefas.
+        for (Task task : session.getTasks()) {
+            cancelTask(task, "O cliente desligou-se.");
         }
     }
 
@@ -137,19 +144,117 @@ public class CoordinatorServer {
         return agentReconnectTimeoutMs;
     }
 
-    // Os AgentWorkers chamam os três métodos seguintes.
-    // POR FAZER: dependem da submissão de tarefas e dos tokens, que ainda não existem.
+    // Aceita a tarefa e arranca a primeira etapa. Lança IllegalArgumentException se for recusada.
+    public void submitTask(ClientSession session, int reqId, Graph graph, List<String> input) {
+        graph.validate();
+        for (String stageType : graph.getStages().values()) {
+            StageTypeQueue queue = findQueue(stageType);
+            if (queue == null || !queue.hasAgents()) {
+                throw new IllegalArgumentException("não há agentes do tipo " + stageType + ".");
+            }
+        }
+        Task task = new Task(reqId, session, graph, input);
+        // Primeiro fica registada e só depois arranca, para poder ser cancelada em qualquer momento.
+        session.addTask(task);
+        dispatchStage(task.getEntryStage());
+    }
 
-    // Gasta os tokens reservados para a etapa. Uma etapa repetida não paga outra vez.
-    public void stageSent(Stage stage) {
+    // Põe na fila do seu tipo uma etapa que já pode ser executada.
+    // POR FAZER (tokens): reservar aqui os tokens, e só pôr na fila se houver saldo.
+    private void dispatchStage(Stage stage) {
+        StageTypeQueue queue = findQueue(stage.getStageType());
+        if (!queue.enqueueReady(stage)) {
+            cancelTask(stage.getTask(), "Já não há agentes do tipo " + stage.getStageType() + ".");
+        }
+    }
+
+    // Devolve null se nunca houve agentes deste tipo.
+    private StageTypeQueue findQueue(String stageType) {
+        queuesLock.lock();
+        try {
+            return stageQueues.get(stageType);
+        } finally {
+            queuesLock.unlock();
+        }
+    }
+
+    // Termina a tarefa com erro. Não faz nada se ela já tiver acabado.
+    // As etapas que estão num agente acabam, mas o seu output é ignorado.
+    public void cancelTask(Task task, String reason) {
+        if (!task.finish()) {
+            return;
+        }
+        for (Stage stage : task.getStages()) {
+            StageTypeQueue queue = findQueue(stage.getStageType());
+            queue.removeReady(stage);
+        }
+        sendTaskError(task, reason);
+    }
+
+    private void sendTaskResult(Task task, List<String> output) {
+        try {
+            byte[] payload = Protocolo.encodeStringList(output);
+            if (payload.length > Protocolo.MAX_PAYLOAD_BYTES) {
+                sendTaskError(task, "O resultado é demasiado grande.");
+                return;
+            }
+            task.getOwner().enqueueTaskResponse(task,
+                    new Protocolo.Message(task.getRequestId(), Protocolo.MessageType.RESPONSE_OK, payload));
+        } catch (IOException e) {
+            sendTaskError(task, "Não foi possível enviar o resultado.");
+        }
+    }
+
+    private void sendTaskError(Task task, String reason) {
+        byte[] payload;
+        try {
+            payload = Protocolo.encodeString(reason);
+        } catch (IOException e) {
+            payload = null; // Texto demasiado comprido: segue o erro sem explicação.
+        }
+        task.getOwner().enqueueTaskResponse(task,
+                new Protocolo.Message(task.getRequestId(), Protocolo.MessageType.RESPONSE_ERROR, payload));
+    }
+
+    // Os AgentWorkers chamam os três métodos seguintes.
+
+    // Chama-se antes de enviar a etapa ao agente. Devolve false se a tarefa já foi cancelada.
+    // POR FAZER (tokens): gastar os tokens reservados. Uma etapa repetida não paga outra vez.
+    public boolean stageSent(Stage stage) {
+        return !stage.getTask().isFinished();
     }
 
     // Avança a tarefa e põe na fila as etapas que só esperavam por esta.
     public void stageCompleted(Stage stage, List<String> output) {
+        Task task = stage.getTask();
+        List<Stage> ready = task.onStageCompleted(stage, output);
+        if (stage.isExit()) {
+            if (task.finish()) {
+                sendTaskResult(task, output);
+            }
+            return;
+        }
+        for (Stage next : ready) {
+            dispatchStage(next);
+        }
     }
 
     // Dá erro às tarefas que precisam deste tipo de etapa, porque já não há agentes.
     public void cancelTasksOfType(String stageType) {
+        List<ClientSession> sessions;
+        clientsLock.lock();
+        try {
+            sessions = new ArrayList<>(activeClients);
+        } finally {
+            clientsLock.unlock();
+        }
+        for (ClientSession session : sessions) {
+            for (Task task : session.getTasks()) {
+                if (task.needsType(stageType)) {
+                    cancelTask(task, "Já não há agentes do tipo " + stageType + ".");
+                }
+            }
+        }
     }
 
     public static void main(String[] args) throws IOException {
@@ -157,6 +262,7 @@ public class CoordinatorServer {
         int queueLimit = args.length > 1 ? Integer.parseInt(args[1]) : 64;
         String adminPassword = args.length > 2 ? args[2] : "admin";
         long agentReconnectTimeoutMs = args.length > 3 ? Long.parseLong(args[3]) : 30000;
-        new CoordinatorServer(port, queueLimit, adminPassword, agentReconnectTimeoutMs).start();
+        int maxTasksInProgress = args.length > 4 ? Integer.parseInt(args[4]) : 32;
+        new CoordinatorServer(port, queueLimit, adminPassword, agentReconnectTimeoutMs, maxTasksInProgress).start();
     }
 }
