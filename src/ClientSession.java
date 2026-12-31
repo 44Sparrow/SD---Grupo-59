@@ -23,7 +23,7 @@ public class ClientSession {
     private final ReentrantLock sessionLock = new ReentrantLock();
     private final Condition queueNotEmpty = sessionLock.newCondition();
     private final Condition queueNotFull = sessionLock.newCondition();
-    private final ArrayDeque<Protocolo.Message> outboundQueue = new ArrayDeque<>();
+    private final ArrayDeque<Message> outboundQueue = new ArrayDeque<>();
     private final Map<Integer, Task> tasks = new HashMap<>(); // requestId -> tarefa em curso
 
     private User user; // null até ao login
@@ -85,7 +85,7 @@ public class ClientSession {
     // que um cliente lento não prenda as threads dos agentes. A fila não cresce sem limite, porque
     // cada tarefa só tem uma resposta, cada etapa só bloqueia uma vez, e a tarefa continua a contar
     // para o máximo até a resposta ser escrita.
-    public void enqueueTaskResponse(Protocolo.Message msg) {
+    public void enqueueTaskResponse(Message msg) {
         sessionLock.lock();
         try {
             if (closed) {
@@ -99,7 +99,7 @@ public class ClientSession {
     }
 
     // Espera se a fila estiver cheia, por isso só deve ser chamada pela thread de leitura deste cliente.
-    public void enqueue(Protocolo.Message msg) throws InterruptedException {
+    public void enqueue(Message msg) throws InterruptedException {
         sessionLock.lock();
         try {
             while (!closed && outboundQueue.size() >= outboundLimit) {
@@ -118,7 +118,7 @@ public class ClientSession {
     private void readerLoop() {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()))) {
             while (true) {
-                Protocolo.Message msg = Protocolo.Message.readFrom(in);
+                Message msg = Message.readFrom(in);
                 handleMessage(msg);
             }
         } catch (EOFException | InterruptedException e) {
@@ -132,18 +132,18 @@ public class ClientSession {
         }
     }
 
-    private void handleMessage(Protocolo.Message msg) throws IOException, InterruptedException {
-        Protocolo.MessageType type = msg.getType();
+    private void handleMessage(Message msg) throws IOException, InterruptedException {
+        MessageType type = msg.getType();
         int reqId = msg.getRequestId();
 
-        if (type == Protocolo.MessageType.REGISTER) {
+        if (type == MessageType.REGISTER) {
             AuthData auth = decodeAuth(msg.getPayload());
             boolean ok = server.registerUser(auth.user, auth.pass, auth.inst);
             reply(reqId, ok, ok ? "Registado." : "Utilizador já existe ou inválido.");
             return;
         }
 
-        if (type == Protocolo.MessageType.LOGIN) {
+        if (type == MessageType.LOGIN) {
             login(reqId, decodeAuth(msg.getPayload()));
             return;
         }
@@ -166,19 +166,19 @@ public class ClientSession {
             return;
         }
 
-        if (type == Protocolo.MessageType.QUERY_CLIENT_STATE) {
-            byte[] payload = Protocolo.encodeStringList(server.getClientState(this));
-            enqueue(new Protocolo.Message(reqId, Protocolo.MessageType.RESPONSE_OK, payload));
-        } else if (type == Protocolo.MessageType.QUERY_ADMIN_STATE) {
-            byte[] payload = Protocolo.encodeStringList(server.getAdminState());
-            enqueue(new Protocolo.Message(reqId, Protocolo.MessageType.RESPONSE_OK, payload));
-        } else if (type == Protocolo.MessageType.ADD_AGENT) {
+        if (type == MessageType.QUERY_CLIENT_STATE) {
+            byte[] payload = Message.encodeStringList(server.getClientState(this));
+            enqueue(new Message(reqId, MessageType.RESPONSE_OK, payload));
+        } else if (type == MessageType.QUERY_ADMIN_STATE) {
+            byte[] payload = Message.encodeStringList(server.getAdminState());
+            enqueue(new Message(reqId, MessageType.RESPONSE_OK, payload));
+        } else if (type == MessageType.ADD_AGENT) {
             addAgent(reqId, msg.getPayload());
-        } else if (type == Protocolo.MessageType.SUBMIT_TASK) {
+        } else if (type == MessageType.SUBMIT_TASK) {
             submitTask(reqId, msg.getPayload());
-        } else if (type == Protocolo.MessageType.NEW_CLIENT_WINDOW
-                || type == Protocolo.MessageType.NEW_INSTITUTION_WINDOW) {
-            startNewWindow(reqId, type, Protocolo.decodeString(msg.getPayload()));
+        } else if (type == MessageType.NEW_CLIENT_WINDOW
+                || type == MessageType.NEW_INSTITUTION_WINDOW) {
+            startNewWindow(reqId, type, Message.decodeString(msg.getPayload()));
         } else {
             reply(reqId, false, "Operação ainda não suportada neste bloco: " + type);
         }
@@ -219,7 +219,7 @@ public class ClientSession {
     // Só responde já se a tarefa for recusada. Caso contrário, a resposta segue quando ela acabar.
     private void submitTask(int reqId, byte[] payload) throws IOException, InterruptedException {
         try {
-            Protocolo.TaskData data = Protocolo.decodeTask(payload);
+            Message.TaskData data = Message.decodeTask(payload);
             server.submitTask(this, reqId, data.graph(), data.input());
         } catch (IllegalArgumentException e) {
             reply(reqId, false, "Tarefa recusada: " + e.getMessage());
@@ -227,10 +227,10 @@ public class ClientSession {
     }
 
     // Nova janela de tokens para um cliente ou para uma instituição, conforme o tipo do pedido.
-    private void startNewWindow(int reqId, Protocolo.MessageType type, String name)
+    private void startNewWindow(int reqId, MessageType type, String name)
             throws IOException, InterruptedException {
         try {
-            if (type == Protocolo.MessageType.NEW_CLIENT_WINDOW) {
+            if (type == MessageType.NEW_CLIENT_WINDOW) {
                 server.startNewClientWindow(name);
             } else {
                 server.startNewInstitutionWindow(name);
@@ -258,14 +258,14 @@ public class ClientSession {
     }
 
     private void reply(int reqId, boolean ok, String text) throws IOException, InterruptedException {
-        Protocolo.MessageType respType = ok ? Protocolo.MessageType.RESPONSE_OK : Protocolo.MessageType.RESPONSE_ERROR;
-        enqueue(new Protocolo.Message(reqId, respType, Protocolo.encodeString(text)));
+        MessageType respType = ok ? MessageType.RESPONSE_OK : MessageType.RESPONSE_ERROR;
+        enqueue(new Message(reqId, respType, Message.encodeString(text)));
     }
 
     private void writerLoop() {
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()))) {
             while (true) {
-                Protocolo.Message msg;
+                Message msg;
                 sessionLock.lock();
                 try {
                     while (!closed && outboundQueue.isEmpty()) {

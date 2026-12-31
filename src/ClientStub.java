@@ -22,7 +22,7 @@ class PendingRequest {
     final int requestId;
     final String taskName;
     final Condition responseReady;
-    Protocolo.Message response;
+    Message response;
     boolean completed = false;
     boolean failed = false;
     String errorMessage;
@@ -70,52 +70,49 @@ public class ClientStub {
     }
 
     public void register(String user, String pass, String inst) throws IOException {
-        byte[] payload = Protocolo.encodeAuth(user, pass, inst);
-        sendAndWait(Protocolo.MessageType.REGISTER, null, payload);
+        byte[] payload = Message.encodeAuth(user, pass, inst);
+        sendAndWait(MessageType.REGISTER, null, payload);
     }
 
     public void login(String user, String pass) throws IOException {
-        byte[] payload = Protocolo.encodeAuth(user, pass, "");
-        sendAndWait(Protocolo.MessageType.LOGIN, null, payload);
+        byte[] payload = Message.encodeAuth(user, pass, "");
+        sendAndWait(MessageType.LOGIN, null, payload);
     }
 
     // Envia uma tarefa e espera pelo resultado. O taskName só serve para a identificar nas notificações.
     // Lança IOException se a tarefa for recusada, der erro ou se a ligação cair.
     public List<String> submitTask(String taskName, Graph graph, List<String> input) throws IOException {
-        byte[] payload = Protocolo.encodeTask(graph, input);
-        if (payload.length > Protocolo.MAX_PAYLOAD_BYTES) {
-            throw new IOException("A tarefa é demasiado grande.");
-        }
-        Protocolo.Message resp = sendAndWait(Protocolo.MessageType.SUBMIT_TASK, taskName, payload);
-        return Protocolo.decodeStringList(resp.getPayload());
+        byte[] payload = Message.encodeTask(graph, input);
+        Message resp = sendAndWait(MessageType.SUBMIT_TASK, taskName, payload);
+        return Message.decodeStringList(resp.getPayload());
     }
 
     public List<String> queryState() throws IOException {
-        Protocolo.Message resp = sendAndWait(Protocolo.MessageType.QUERY_CLIENT_STATE, null, new byte[0]);
-        return Protocolo.decodeStringList(resp.getPayload());
+        Message resp = sendAndWait(MessageType.QUERY_CLIENT_STATE, null, new byte[0]);
+        return Message.decodeStringList(resp.getPayload());
     }
 
     public List<String> queryAdminState() throws IOException {
-        Protocolo.Message resp = sendAndWait(Protocolo.MessageType.QUERY_ADMIN_STATE, null, new byte[0]);
-        return Protocolo.decodeStringList(resp.getPayload());
+        Message resp = sendAndWait(MessageType.QUERY_ADMIN_STATE, null, new byte[0]);
+        return Message.decodeStringList(resp.getPayload());
     }
 
     public void addAgent(String stageType, String host, int port, int n) throws IOException {
-        byte[] payload = Protocolo.encodeAgent(stageType, host, port, n);
-        sendAndWait(Protocolo.MessageType.ADD_AGENT, null, payload);
+        byte[] payload = Message.encodeAgent(stageType, host, port, n);
+        sendAndWait(MessageType.ADD_AGENT, null, payload);
     }
 
     // Põe a zero os tokens gastos por um cliente (não mexe nos da instituição).
     public void startNewClientWindow(String user) throws IOException {
-        sendAndWait(Protocolo.MessageType.NEW_CLIENT_WINDOW, null, Protocolo.encodeString(user));
+        sendAndWait(MessageType.NEW_CLIENT_WINDOW, null, Message.encodeString(user));
     }
 
     // Põe a zero os tokens gastos por uma instituição (não mexe nos dos seus clientes).
     public void startNewInstitutionWindow(String inst) throws IOException {
-        sendAndWait(Protocolo.MessageType.NEW_INSTITUTION_WINDOW, null, Protocolo.encodeString(inst));
+        sendAndWait(MessageType.NEW_INSTITUTION_WINDOW, null, Message.encodeString(inst));
     }
 
-    private Protocolo.Message sendAndWait(Protocolo.MessageType type, String taskName, byte[] payload)
+    private Message sendAndWait(MessageType type, String taskName, byte[] payload)
             throws IOException {
         int reqId;
         PendingRequest pending;
@@ -132,7 +129,7 @@ public class ClientStub {
             pendingLock.unlock();
         }
 
-        Protocolo.Message msg = new Protocolo.Message(reqId, type, payload);
+        Message msg = new Message(reqId, type, payload);
         writeLock.lock();
         try {
             msg.writeTo(out);
@@ -184,8 +181,8 @@ public class ClientStub {
         String failureReason = "Ligação encerrada pelo servidor.";
         try {
             while (true) {
-                Protocolo.Message msg = Protocolo.Message.readFrom(in);
-                Protocolo.MessageType type = msg.getType();
+                Message msg = Message.readFrom(in);
+                MessageType type = msg.getType();
 
                 if (type.isNotification()) {
                     notifyListener(msg);
@@ -196,9 +193,9 @@ public class ClientStub {
                 try {
                     PendingRequest pending = pendingRequests.remove(msg.getRequestId());
                     if (pending != null) {
-                        if (type == Protocolo.MessageType.RESPONSE_ERROR) {
+                        if (type == MessageType.RESPONSE_ERROR) {
                             pending.failed = true;
-                            pending.errorMessage = Protocolo.decodeString(msg.getPayload());
+                            pending.errorMessage = Message.decodeString(msg.getPayload());
                         } else {
                             pending.completed = true;
                             pending.response = msg;
@@ -223,7 +220,7 @@ public class ClientStub {
     }
 
     // A notificação só traz o requestId: é aqui que se descobre o nome da tarefa.
-    private void notifyListener(Protocolo.Message msg) {
+    private void notifyListener(Message msg) {
         PendingRequest pending;
         pendingLock.lock();
         try {
@@ -234,7 +231,7 @@ public class ClientStub {
         if (pending == null || listener == null) {
             return;
         }
-        if (msg.getType() == Protocolo.MessageType.NOTIFY_TASK_BLOCKED) {
+        if (msg.getType() == MessageType.NOTIFY_TASK_BLOCKED) {
             listener.onTaskBlocked(pending.taskName);
         } else {
             listener.onTaskResumed(pending.taskName);

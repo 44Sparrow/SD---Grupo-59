@@ -87,7 +87,7 @@ public class Task {
         try {
             blockedCount++;
             if (blockedCount == 1 && !finished) {
-                notifyOwner(Protocolo.MessageType.NOTIFY_TASK_BLOCKED);
+                notifyOwner(MessageType.NOTIFY_TASK_BLOCKED);
             }
         } finally {
             taskLock.unlock();
@@ -102,7 +102,7 @@ public class Task {
         try {
             blockedCount--;
             if (blockedCount == 0 && !finished) {
-                notifyOwner(Protocolo.MessageType.NOTIFY_TASK_RESUMED);
+                notifyOwner(MessageType.NOTIFY_TASK_RESUMED);
             }
         } finally {
             taskLock.unlock();
@@ -111,8 +111,8 @@ public class Task {
 
     // Chama-se com o lock da tarefa, para os avisos seguirem pela ordem certa e nunca depois da resposta.
     // Só põe a mensagem na fila de saída: quem escreve no socket é a thread de escrita do cliente.
-    private void notifyOwner(Protocolo.MessageType type) {
-        owner.enqueueTaskResponse(new Protocolo.Message(requestId, type, null));
+    private void notifyOwner(MessageType type) {
+        owner.enqueueTaskResponse(new Message(requestId, type, null));
     }
 
     // Se ainda falta executar alguma etapa deste tipo.

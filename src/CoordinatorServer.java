@@ -360,13 +360,9 @@ public class CoordinatorServer {
 
     private void sendTaskResult(Task task, List<String> output) {
         try {
-            byte[] payload = Protocolo.encodeStringList(output);
-            if (payload.length > Protocolo.MAX_PAYLOAD_BYTES) {
-                sendTaskError(task, "O resultado é demasiado grande.");
-                return;
-            }
+            byte[] payload = Message.encodeStringList(output);
             task.getOwner().enqueueTaskResponse(
-                    new Protocolo.Message(task.getRequestId(), Protocolo.MessageType.RESPONSE_OK, payload));
+                    new Message(task.getRequestId(), MessageType.RESPONSE_OK, payload));
         } catch (IOException e) {
             sendTaskError(task, "Não foi possível enviar o resultado.");
         }
@@ -375,12 +371,12 @@ public class CoordinatorServer {
     private void sendTaskError(Task task, String reason) {
         byte[] payload;
         try {
-            payload = Protocolo.encodeString(reason);
+            payload = Message.encodeString(reason);
         } catch (IOException e) {
             payload = null; // Texto demasiado comprido: segue o erro sem explicação.
         }
         task.getOwner().enqueueTaskResponse(
-                new Protocolo.Message(task.getRequestId(), Protocolo.MessageType.RESPONSE_ERROR, payload));
+                new Message(task.getRequestId(), MessageType.RESPONSE_ERROR, payload));
     }
 
     // Os AgentWorkers chamam os três métodos seguintes.

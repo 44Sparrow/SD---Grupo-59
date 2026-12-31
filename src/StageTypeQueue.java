@@ -163,7 +163,7 @@ public class StageTypeQueue {
         // Fora do lock, porque o enqueue pode ficar à espera.
         if (agent.removeRequester != null) {
             agent.removeRequester.enqueue(
-                    new Protocolo.Message(agent.removeRequestId, Protocolo.MessageType.RESPONSE_OK, null));
+                    new Message(agent.removeRequestId, MessageType.RESPONSE_OK, null));
         }
         return noAgentsLeft;
     }

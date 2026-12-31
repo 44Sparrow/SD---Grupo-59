@@ -35,9 +35,9 @@ package "Biblioteca Cliente" {
     }
 
     class PendingRequest {
-        - responseReady : Condition
-        - response : Message
-        - taskName : String
+        + responseReady : Condition
+        + response : Message
+        + taskName : String
     }
 
     interface NotificationListener {
@@ -46,7 +46,7 @@ package "Biblioteca Cliente" {
         + onConnectionLost() : void
     }
 
-    ClientStub "1" -- "1" NotificationListener : listener
+    ClientStub "1" o-- "0..1" NotificationListener : listener
     ClientStub "1" *-- "*" PendingRequest : pendingRequests
 }
 
@@ -56,6 +56,14 @@ class Message {
     - payload : byte[]
     + writeTo(out) : void
     + readFrom(in) : Message
+    + encodeString(text) : byte[]
+    + decodeString(data) : String
+    + encodeStringList(list) : byte[]
+    + decodeStringList(data) : List<String>
+    + encodeAuth(user, pass, inst) : byte[]
+    + encodeAgent(type, host, port, n) : byte[]
+    + encodeTask(graph, input) : byte[]
+    + decodeTask(data) : TaskData
 }
 
 package "Biblioteca Servidor" {
@@ -80,6 +88,8 @@ package "Biblioteca Servidor" {
         + submitTask(session, reqId, graph, input) : void
         + dispatchStage(s) : void
         + resumeStages(stages) : void
+        + stageSent(s) : boolean
+        + stageCompleted(s, output) : void
         + cancelTask(t, reason) : void
         + cancelTasksOfType(type) : void
         + disconnectClient(session) : void
@@ -103,6 +113,7 @@ package "Biblioteca Servidor" {
         - tasks : Map<Integer, Task>
         - closed : boolean
         + enqueue(msg) : void
+        + enqueueTaskResponse(msg) : void
         + addTask(t) : boolean
         - readerLoop() : void
         - writerLoop() : void
@@ -112,9 +123,9 @@ package "Biblioteca Servidor" {
         - username : String
         - password : String
         - institution : Institution
-        - limitLC : int
-        - consumed : int
-        - reserved : int
+        + limitLC : int
+        + consumed : int
+        + reserved : int
     }
 
     class Institution {
@@ -136,7 +147,9 @@ package "Biblioteca Servidor" {
     class Task {
         - requestId : int
         - owner : ClientSession
+        - user : User
         - stages : List<Stage>
+        - entryStage : Stage
         - taskLock : ReentrantLock
         - blockedCount : int
         - finished : boolean
@@ -145,6 +158,7 @@ package "Biblioteca Servidor" {
         + onStageResumed() : void
         + needsType(type) : boolean
         + finish() : boolean
+        + isFinished() : boolean
     }
 
     class Stage {
@@ -155,7 +169,7 @@ package "Biblioteca Servidor" {
         - pendingPredecessors : int
         - collectedInputs : List<String>
         - completed : boolean
-        - tokensCommitted : boolean
+        + tokensCommitted : boolean
         + addInput(data) : boolean
     }
 
@@ -170,19 +184,19 @@ package "Biblioteca Servidor" {
         + dequeueReady(agent) : Stage
         + removeReady(s) : boolean
         + addAgent(agent) : void
-        + startRemoval(agent, admin, reqId) : void
+        + startRemoval(agent, admin, reqId) : boolean
         + onWorkerExited(agent) : boolean
     }
 
     class AgentInfo {
-        - host : String
-        - port : int
-        - maxConcurrencyN : int
-        - status : AgentStatus
-        - busyConnections : int
-        - runningWorkers : int
-        - removeRequester : ClientSession
-        - removeRequestId : int
+        + host : String
+        + port : int
+        + maxConcurrencyN : int
+        + status : AgentStatus
+        + busyConnections : int
+        + runningWorkers : int
+        + removeRequester : ClientSession
+        + removeRequestId : int
     }
 
     class AgentWorker <<thread>> {
@@ -206,9 +220,10 @@ package "Biblioteca Servidor" {
     CoordinatorServer "1" *-- "*" User : users
     CoordinatorServer "1" *-- "*" Institution : institutions
     CoordinatorServer "1" *-- "*" StageTypeQueue : stageQueues
-    ClientSession "0..1" -- "1" User : user
+    ClientSession "0..1" -- "0..1" User : user
     ClientSession "1" *-- "*" Task : tasks
-    User "*" -- "1" Institution : institution
+    User "*" -- "0..1" Institution : institution
+    Task "*" -- "1" User : user
     Task "1" *-- "*" Stage : stages
     Stage "*" -- "*" Stage : successors
     Institution "0..1" o-- "*" Stage : blockedStages
@@ -218,7 +233,7 @@ package "Biblioteca Servidor" {
     AgentWorker "1" *-- "1" AgentStub : stub
 }
 
-Client "1" -- "1" ClientStub : stub
+Client "1" *-- "1" ClientStub : stub
 Client ..|> NotificationListener
 ClientSession "1" o-- "*" Message : outboundQueue
 
