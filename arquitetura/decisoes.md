@@ -107,3 +107,11 @@ A consulta do administrador copia uma zona de cada vez, sem parar o servidor.
 **Decisão:** Não. T, LC, LI, os limites por cliente e o prazo dos agentes são definidos no arranque do servidor e não mudam. Para usar outros valores, reinicia-se o servidor.
 
 **Justificação:** O enunciado só pede que sejam configuráveis. Sendo fixos, leem-se sem locks e uma reserva de tokens nunca fica desatualizada.
+
+## 14. Sessões por utilizador
+
+**Questão:** O que acontece se um utilizador que já está ligado fizer login noutra ligação?
+
+**Decisão:** O segundo login é recusado com erro e a primeira sessão continua. Cada ligação só faz um login. Quando a ligação cai, o nome fica livre e o utilizador pode voltar a entrar. O administrador segue as mesmas regras.
+
+**Justificação:** Cumpre o requisito de uma única conexão por cliente. Como cada nome corresponde a uma só sessão, basta um mapa para encontrar as tarefas em curso de todos os clientes ligados.

@@ -3,10 +3,8 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 
 public class CoordinatorServer {
@@ -22,8 +20,7 @@ public class CoordinatorServer {
     private final Map<String, String> usersInstitution = new HashMap<>();
 
     private final ReentrantLock clientsLock = new ReentrantLock();
-    // Um conjunto e não um mapa por nome, porque o mesmo utilizador pode ter mais do que uma sessão.
-    private final Set<ClientSession> activeClients = new HashSet<>();
+    private final Map<String, ClientSession> activeClients = new HashMap<>();
 
     private final ReentrantLock queuesLock = new ReentrantLock();
     private final Map<String, StageTypeQueue> stageQueues = new HashMap<>();
@@ -77,21 +74,25 @@ public class CoordinatorServer {
         return ADMIN.equals(user);
     }
 
-    public void registerActiveSession(ClientSession session) {
+    // Devolve false se o utilizador já tiver outra sessão.
+    public boolean registerActiveSession(String username, ClientSession session) {
         clientsLock.lock();
         try {
-            activeClients.add(session);
+            return activeClients.putIfAbsent(username, session) == null;
         } finally {
             clientsLock.unlock();
         }
     }
 
     public void disconnectClient(ClientSession session) {
-        clientsLock.lock();
-        try {
-            activeClients.remove(session);
-        } finally {
-            clientsLock.unlock();
+        String user = session.getUsername();
+        if (user != null) {
+            clientsLock.lock();
+            try {
+                activeClients.remove(user, session);
+            } finally {
+                clientsLock.unlock();
+            }
         }
         // Ninguém vai receber os resultados destas tarefas.
         for (Task task : session.getTasks()) {
@@ -155,7 +156,9 @@ public class CoordinatorServer {
         }
         Task task = new Task(reqId, session, graph, input);
         // Primeiro fica registada e só depois arranca, para poder ser cancelada em qualquer momento.
-        session.addTask(task);
+        if (!session.addTask(task)) {
+            throw new IllegalArgumentException("já tem o máximo de tarefas em curso.");
+        }
         dispatchStage(task.getEntryStage());
     }
 
@@ -198,7 +201,7 @@ public class CoordinatorServer {
                 sendTaskError(task, "O resultado é demasiado grande.");
                 return;
             }
-            task.getOwner().enqueueTaskResponse(task,
+            task.getOwner().enqueueTaskResponse(
                     new Protocolo.Message(task.getRequestId(), Protocolo.MessageType.RESPONSE_OK, payload));
         } catch (IOException e) {
             sendTaskError(task, "Não foi possível enviar o resultado.");
@@ -212,7 +215,7 @@ public class CoordinatorServer {
         } catch (IOException e) {
             payload = null; // Texto demasiado comprido: segue o erro sem explicação.
         }
-        task.getOwner().enqueueTaskResponse(task,
+        task.getOwner().enqueueTaskResponse(
                 new Protocolo.Message(task.getRequestId(), Protocolo.MessageType.RESPONSE_ERROR, payload));
     }
 
@@ -244,7 +247,7 @@ public class CoordinatorServer {
         List<ClientSession> sessions;
         clientsLock.lock();
         try {
-            sessions = new ArrayList<>(activeClients);
+            sessions = new ArrayList<>(activeClients.values());
         } finally {
             clientsLock.unlock();
         }
