@@ -134,14 +134,14 @@ public class Message {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream dos = new DataOutputStream(baos)) {
             int links = 0;
-            dos.writeInt(graph.getStages().size());
-            for (Map.Entry<String, String> stage : graph.getStages().entrySet()) {
+            dos.writeInt(graph.getNodes().size());
+            for (Map.Entry<String, String> stage : graph.getNodes().entrySet()) {
                 dos.writeUTF(stage.getKey());
                 dos.writeUTF(stage.getValue());
                 links += graph.getSuccessors(stage.getKey()).size();
             }
             dos.writeInt(links);
-            for (String from : graph.getStages().keySet()) {
+            for (String from : graph.getNodes().keySet()) {
                 for (String to : graph.getSuccessors(from)) {
                     dos.writeUTF(from);
                     dos.writeUTF(to);
@@ -152,17 +152,17 @@ public class Message {
         return baos.toByteArray();
     }
 
-    // Lança IllegalArgumentException se houver etapas repetidas ou ligações inválidas.
+    // Lança IOException se houver etapas repetidas ou ligações inválidas.
     public static TaskData decodeTask(byte[] data) throws IOException {
         try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(data))) {
             Graph graph = new Graph();
             int stages = dis.readInt();
             for (int i = 0; i < stages; i++) {
-                graph.addStage(dis.readUTF(), dis.readUTF());
+                graph.addNode(dis.readUTF(), dis.readUTF());
             }
             int links = dis.readInt();
             for (int i = 0; i < links; i++) {
-                graph.addLink(dis.readUTF(), dis.readUTF());
+                graph.addEdge(dis.readUTF(), dis.readUTF());
             }
             return new TaskData(graph, decodeStringList(dis.readAllBytes()));
         }

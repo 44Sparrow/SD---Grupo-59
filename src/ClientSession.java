@@ -30,21 +30,16 @@ public class ClientSession {
     private boolean isAdmin = false;
     private boolean closed = false;
 
-    private final Thread readerThread;
-    private final Thread writerThread;
-
     public ClientSession(CoordinatorServer server, Socket socket, int outboundLimit, int maxTasksInProgress) {
         this.server = server;
         this.socket = socket;
         this.outboundLimit = outboundLimit;
         this.maxTasksInProgress = maxTasksInProgress;
-        this.readerThread = new Thread(this::readerLoop, "session-reader-" + socket.getPort());
-        this.writerThread = new Thread(this::writerLoop, "session-writer-" + socket.getPort());
     }
 
     public void start() {
-        readerThread.start();
-        writerThread.start();
+        new Thread(this::readerLoop, "leitura").start();
+        new Thread(this::writerLoop, "escrita").start();
     }
 
     // Devolve null se ainda não fez login.
@@ -121,10 +116,10 @@ public class ClientSession {
                 Message msg = Message.readFrom(in);
                 handleMessage(msg);
             }
-        } catch (EOFException | InterruptedException e) {
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
+        } catch (EOFException e) {
+            // O cliente desligou-se.
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         } catch (IOException e) {
             System.err.println("Erro na leitura da sessão: " + e.getMessage());
         } finally {
@@ -223,7 +218,7 @@ public class ClientSession {
         try {
             Message.TaskData data = Message.decodeTask(payload);
             server.submitTask(this, reqId, data.graph(), data.input());
-        } catch (IllegalArgumentException e) {
+        } catch (IOException e) {
             reply(reqId, false, "Tarefa recusada: " + e.getMessage());
         }
     }
@@ -237,7 +232,7 @@ public class ClientSession {
             } else {
                 server.startNewInstitutionWindow(name);
             }
-        } catch (IllegalArgumentException e) {
+        } catch (IOException e) {
             reply(reqId, false, "Não foi possível iniciar a janela: " + e.getMessage());
             return;
         }
@@ -257,7 +252,7 @@ public class ClientSession {
         }
         try {
             server.addAgent(stageType, host, port, n);
-        } catch (IOException | IllegalArgumentException e) {
+        } catch (IOException e) {
             reply(reqId, false, "Não foi possível adicionar o agente: " + e.getMessage());
             return;
         }
@@ -268,7 +263,7 @@ public class ClientSession {
         Message.AgentRef ref = Message.decodeAgentRemove(payload);
         try {
             server.removeAgent(ref.stageType(), ref.host(), ref.port(), this, reqId);
-        } catch (IllegalArgumentException e) {
+        } catch (IOException e) {
             reply(reqId, false, "Não foi possível remover o agente: " + e.getMessage());
         }
     }

@@ -1,16 +1,12 @@
+import java.io.IOException;
 import java.util.List;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 
 // Antes, lançar o servidor e agentes (ex. em terminais separados):
 //   java CoordinatorServer 12345 64 admin 5000 32 1 100 150
-//   java MockAgent A 15001 200
-//   java MockAgent B 15002 50
-//   java MockAgent C 15003 50
-//   java MockAgent A 15004 50
+//   java -jar agent.jar A 15001 2 -i   (com -i, a etapa só acaba quando se carregar em Enter)
+//   java -jar agent.jar B 15002 2
+//   java -jar agent.jar C 15003 2
+//   java -jar agent.jar A 15004 2
 public class TesteRemocaoAgente {
     public static void main(String[] args) throws Exception {
         String host = args.length > 0 ? args[0] : "127.0.0.1";
@@ -40,7 +36,6 @@ public class TesteRemocaoAgente {
             }
         });
 
-        ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             admin.login("admin", "admin");
             admin.addAgent("A", host, portA1, 2);
@@ -60,20 +55,21 @@ public class TesteRemocaoAgente {
 
             // 2) Remoção com RPC em curso (uma só etapa A: termina o RPC e só depois confirma a remoção)
             Graph onlyA = new Graph();
-            onlyA.addStage("a", "A");
+            onlyA.addNode("a", "A");
 
-            Future<List<String>> taskFuture = pool.submit((Callable<List<String>>) () ->
-                    client.submitTask("uma-etapa-remocao", onlyA, List.of("sol")));
-            Thread.sleep(50); // dá tempo de arrancar a execução no agente A:15001
+            Thread task = new Thread(() -> {
+                try {
+                    System.out.println("OK 2 - tarefa terminou: " + client.submitTask("uma etapa", onlyA, List.of("sol")));
+                } catch (IOException e) {
+                    System.out.println("ERRO 2 - tarefa falhou: " + e.getMessage());
+                }
+            }, "tarefa");
+            task.start();
+            Thread.sleep(50); // dá tempo de a etapa chegar ao agente
 
-            Future<Void> removeFuture = pool.submit(() -> {
-                admin.removeAgent("A", host, portA1);
-                return null;
-            });
-
-            List<String> out = taskFuture.get(30, TimeUnit.SECONDS);
-            removeFuture.get(30, TimeUnit.SECONDS);
-            System.out.println("OK 2 - tarefa terminou (" + out + ") e remoção de A:" + portA1 + " confirmada");
+            admin.removeAgent("A", host, portA1); // só volta quando a remoção estiver confirmada
+            System.out.println("OK 2 - remoção de A:" + portA1 + " confirmada");
+            task.join();
 
             // 3) Sem agentes do tipo A, novas tarefas que dependam de A devem falhar
             try {
@@ -85,7 +81,6 @@ public class TesteRemocaoAgente {
 
             System.out.println("Estado admin final: " + admin.queryAdminState());
         } finally {
-            pool.shutdownNow();
             client.close();
             admin.close();
         }

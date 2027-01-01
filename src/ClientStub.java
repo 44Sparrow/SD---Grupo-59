@@ -11,13 +11,6 @@ import java.util.Map;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
-// Chamados pela thread de leitura, por isso não podem fazer pedidos ao servidor nem demorar.
-interface NotificationListener {
-    void onTaskBlocked(String taskName);
-    void onTaskResumed(String taskName);
-    void onConnectionLost(); // não é chamado quando é o próprio cliente a fechar a ligação
-}
-
 class PendingRequest {
     final int requestId;
     final String taskName;
@@ -46,7 +39,6 @@ public class ClientStub {
     private int nextRequestId = 1;
     private boolean closed = false;
     private NotificationListener listener;
-    private Thread readerThread;
 
     public void connect(String host, int port, NotificationListener listener) throws IOException {
         closeQuietly();
@@ -64,9 +56,9 @@ public class ClientStub {
             pendingLock.unlock();
         }
 
-        readerThread = new Thread(this::readerLoop, "client-reader");
-        readerThread.setDaemon(true);
-        readerThread.start();
+        Thread reader = new Thread(this::readerLoop, "leitura");
+        reader.setDaemon(true);
+        reader.start();
     }
 
     public void register(String user, String pass, String inst) throws IOException {
@@ -140,7 +132,6 @@ public class ClientStub {
             msg.writeTo(out);
         } catch (IOException e) {
             failRequest(reqId, "Erro ao enviar pedido: " + e.getMessage());
-            throw e;
         } finally {
             writeLock.unlock();
         }
@@ -153,11 +144,11 @@ public class ClientStub {
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     pendingRequests.remove(reqId);
-                    throw new IOException("Pedido interrompido.", e);
+                    throw new IOException("Pedido interrompido.");
                 }
             }
             if (pending.failed) {
-                throw new IOException(pending.errorMessage != null ? pending.errorMessage : "Erro no servidor.");
+                throw new IOException(pending.errorMessage);
             }
             if (closed && !pending.completed) {
                 throw new IOException("Ligação encerrada antes de receber resposta.");

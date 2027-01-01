@@ -197,7 +197,10 @@ public class CoordinatorServer {
     // Abre n ligações ao agente, cada uma com o seu worker. Lança IOException se não conseguir ligar.
     public void addAgent(String stageType, String host, int port, int n) throws IOException {
         if (n < 1) {
-            throw new IllegalArgumentException("o número de etapas concorrentes tem de ser pelo menos 1.");
+            throw new IOException("o número de etapas concorrentes tem de ser pelo menos 1.");
+        }
+        if (port < 1 || port > 65535) {
+            throw new IOException("o porto tem de estar entre 1 e 65535.");
         }
         StageTypeQueue queue;
         queuesLock.lock();
@@ -207,7 +210,7 @@ public class CoordinatorServer {
             queuesLock.unlock();
         }
         if (queue.findAgent(host, port) != null) {
-            throw new IllegalArgumentException("esse agente já está registado.");
+            throw new IOException("esse agente já está registado.");
         }
 
         // Primeiro abrem-se as ligações todas, para não registar um agente que não responde.
@@ -218,21 +221,22 @@ public class CoordinatorServer {
         }
         queue.addAgent(agent);
         for (AgentWorker worker : workers) {
-            new Thread(worker, "agent-worker-" + port).start();
+            new Thread(worker, "agente").start();
         }
     }
 
-    public void removeAgent(String stageType, String host, int port, ClientSession admin, int reqId) {
+    public void removeAgent(String stageType, String host, int port, ClientSession admin, int reqId)
+            throws IOException {
         StageTypeQueue queue = findQueue(stageType);
         if (queue == null) {
-            throw new IllegalArgumentException("não existem agentes do tipo " + stageType + ".");
+            throw new IOException("não existem agentes do tipo " + stageType + ".");
         }
         AgentInfo agent = queue.findAgent(host, port);
         if (agent == null) {
-            throw new IllegalArgumentException("agente não encontrado ou já em remoção.");
+            throw new IOException("agente não encontrado ou já em remoção.");
         }
         if (!queue.startRemoval(agent, admin, reqId)) {
-            throw new IllegalArgumentException("o agente já está a ser removido.");
+            throw new IOException("o agente já está a ser removido.");
         }
     }
 
@@ -240,22 +244,22 @@ public class CoordinatorServer {
         return agentReconnectTimeoutMs;
     }
 
-    // Aceita a tarefa e arranca a primeira etapa. Lança IllegalArgumentException se for recusada.
-    public void submitTask(ClientSession session, int reqId, Graph graph, List<String> input) {
+    // Aceita a tarefa e arranca a primeira etapa. Lança IOException se for recusada.
+    public void submitTask(ClientSession session, int reqId, Graph graph, List<String> input) throws IOException {
         if (isAdmin(session.getUser().getUsername())) {
-            throw new IllegalArgumentException("o administrador não submete tarefas.");
+            throw new IOException("o administrador não submete tarefas.");
         }
         graph.validate();
-        for (String stageType : graph.getStages().values()) {
+        for (String stageType : graph.getNodes().values()) {
             StageTypeQueue queue = findQueue(stageType);
             if (queue == null || !queue.hasAgents()) {
-                throw new IllegalArgumentException("não há agentes do tipo " + stageType + ".");
+                throw new IOException("não há agentes do tipo " + stageType + ".");
             }
         }
         Task task = new Task(reqId, session, graph, input);
         // Primeiro fica registada e só depois arranca, para poder ser cancelada em qualquer momento.
         if (!session.addTask(task)) {
-            throw new IllegalArgumentException("já tem o máximo de tarefas em curso.");
+            throw new IOException("já tem o máximo de tarefas em curso.");
         }
         dispatchStage(task.getEntryStage());
     }
@@ -305,8 +309,8 @@ public class CoordinatorServer {
         return List.of();
     }
 
-    // Nova janela só para este cliente. Lança IllegalArgumentException se não existir.
-    public void startNewClientWindow(String username) {
+    // Nova janela só para este cliente. Lança IOException se não existir.
+    public void startNewClientWindow(String username) throws IOException {
         User user;
         accountsLock.lock();
         try {
@@ -315,13 +319,13 @@ public class CoordinatorServer {
             accountsLock.unlock();
         }
         if (user == null || isAdmin(username)) {
-            throw new IllegalArgumentException("não existe o cliente " + username + ".");
+            throw new IOException("não existe o cliente " + username + ".");
         }
         resumeStages(user.getInstitution().resetClientWindow(user));
     }
 
-    // Nova janela só para esta instituição. Lança IllegalArgumentException se não existir.
-    public void startNewInstitutionWindow(String name) {
+    // Nova janela só para esta instituição. Lança IOException se não existir.
+    public void startNewInstitutionWindow(String name) throws IOException {
         Institution institution;
         accountsLock.lock();
         try {
@@ -330,7 +334,7 @@ public class CoordinatorServer {
             accountsLock.unlock();
         }
         if (institution == null) {
-            throw new IllegalArgumentException("não existe a instituição " + name + ".");
+            throw new IOException("não existe a instituição " + name + ".");
         }
         resumeStages(institution.resetInstitutionWindow());
     }

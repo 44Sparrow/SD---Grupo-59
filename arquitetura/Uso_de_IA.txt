@@ -1,5 +1,23 @@
 
 Partes do sistema em que usamos IA:
     1 - A estrutura do grafo e todos os métodos do ficheiro
-    Graph.java são implementados com IA.
-    
+    Graph.java são implementados com IA. Já que é apenas uma estrutura de dados.
+    prompt usado:
+        "cria o ficheiro graph.java, é para descrever um grafo de execução com várias etapas e
+        dependências entre elas. O grafo é dirigido e acíclico, tem uma só
+        entrada e uma só saída, e os tipos de etapa são strings. O mesmo tipo
+        pode aparecer várias vezes, por isso cada nó precisa de um identificador
+        próprio. A classe deve ser genérica: usa só os termos nó, aresta e
+        etiqueta (a etiqueta é o tipo), sem falar em etapas ou tarefas."
+
+    2- o ficheiro client.java é implementado com IA. Ele é responsável pela interface
+    do utilizador, a criação de menus e do grafo, integração com o clientstub e graph.
+    prompt usado:
+        "Cria o ficheiro Client.java, com uma classe pública Client com
+        main. É responsável pela interface do utilizador pelo terminal, mostra os
+        menus(primeiro menu registar, login, connect), no segundo menu na parte do
+        cliente cria o grafo de cada tarefa e faz os pedidos através da api do ClientStub 
+        e para a parte do admin tem o adicionar agente, remover agente, nova janela para cliente, 
+        nova janela para instituição, consultar o estado e close do programa, para isso vê também a 
+        api do clientestub."
+    validação: ao testarmos o programa conseguimos validar o bom funcionamento da interface.

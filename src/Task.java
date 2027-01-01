@@ -24,8 +24,8 @@ public class Task {
 
         Map<String, Integer> predecessors = graph.countPredecessors();
         Map<String, Stage> byId = new HashMap<>();
-        for (String id : graph.getStages().keySet()) {
-            Stage stage = new Stage(id, graph.getStages().get(id), this, predecessors.get(id));
+        for (String id : graph.getNodes().keySet()) {
+            Stage stage = new Stage(id, graph.getNodes().get(id), this, predecessors.get(id));
             byId.put(id, stage);
             stages.add(stage);
             if (predecessors.get(id) == 0) {

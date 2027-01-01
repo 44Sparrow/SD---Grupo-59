@@ -29,31 +29,31 @@ public class TesteTarefas {
 
             // 1) Uma só etapa
             Graph simple = new Graph();
-            simple.addStage("a", "A");
+            simple.addNode("a", "A");
             submit(client, "uma etapa", simple);
 
             // 2) O exemplo do enunciado: a1 -> (b e c) -> a2
             Graph diamond = new Graph();
-            diamond.addStage("a1", "A");
-            diamond.addStage("b", "B");
-            diamond.addStage("c", "C");
-            diamond.addStage("a2", "A");
-            diamond.addLink("a1", "b");
-            diamond.addLink("a1", "c");
-            diamond.addLink("b", "a2");
-            diamond.addLink("c", "a2");
+            diamond.addNode("a1", "A");
+            diamond.addNode("b", "B");
+            diamond.addNode("c", "C");
+            diamond.addNode("a2", "A");
+            diamond.addEdge("a1", "b");
+            diamond.addEdge("a1", "c");
+            diamond.addEdge("b", "a2");
+            diamond.addEdge("c", "a2");
             submit(client, "enunciado", diamond);
 
             // 3) Devem ser recusadas
             Graph unknownType = new Graph();
-            unknownType.addStage("x", "X");
+            unknownType.addNode("x", "X");
             submit(client, "tipo sem agentes", unknownType);
 
             Graph cycle = new Graph();
-            cycle.addStage("a", "A");
-            cycle.addStage("b", "B");
-            cycle.addLink("a", "b");
-            cycle.addLink("b", "a");
+            cycle.addNode("a", "A");
+            cycle.addNode("b", "B");
+            cycle.addEdge("a", "b");
+            cycle.addEdge("b", "a");
             submit(client, "ciclo", cycle);
         } finally {
             client.close();

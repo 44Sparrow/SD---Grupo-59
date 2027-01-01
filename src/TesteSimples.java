@@ -68,7 +68,7 @@ public class TesteSimples {
                     } catch (Exception e) {
                         System.err.println("Thread " + id + " falhou: " + e.getMessage());
                     }
-                }, "req-" + i);
+                }, "pedido");
                 threads[i].start();
             }
             for (Thread t : threads) {

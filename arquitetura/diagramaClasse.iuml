@@ -10,7 +10,7 @@ class Client {
 }
 
 package "Biblioteca Cliente" {
-    class ClientStub <<stub>> {
+    class ClientStub{
         - socket : Socket
         - in : DataInputStream
         - writeLock : ReentrantLock
@@ -199,7 +199,7 @@ package "Biblioteca Servidor" {
         + removeRequestId : int
     }
 
-    class AgentWorker <<thread>> {
+    class AgentWorker {
         - server : CoordinatorServer
         - queue : StageTypeQueue
         - agent : AgentInfo
