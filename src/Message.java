@@ -10,6 +10,8 @@ import java.util.Map;
 // Uma mensagem entre o cliente e o servidor, e a conversão dos conteúdos de e para bytes.
 // Formato: requestId (int) | tipo (int) | tamanho (int) | conteúdo (bytes).
 public class Message {
+    private static final int MAX_PAYLOAD_BYTES = 16 * 1024 * 1024; // 16 MB
+
     private final int requestId;
     private final MessageType type;
     private final byte[] payload;
@@ -46,6 +48,9 @@ public class Message {
         int requestId = in.readInt();
         int typeCode = in.readInt();
         int length = in.readInt();
+        if (length < 0 || length > MAX_PAYLOAD_BYTES) {
+            throw new IOException("Tamanho de payload inválido: " + length);
+        }
 
         byte[] payload = new byte[length];
         if (length > 0) {
@@ -103,8 +108,8 @@ public class Message {
     public static byte[] encodeAgent(String stageType, String host, int port, int n) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream dos = new DataOutputStream(baos)) {
-            dos.writeUTF(stageType);
-            dos.writeUTF(host);
+            dos.writeUTF(stageType != null ? stageType : "");
+            dos.writeUTF(host != null ? host : "");
             dos.writeInt(port);
             dos.writeInt(n);
         }
@@ -160,6 +165,24 @@ public class Message {
                 graph.addLink(dis.readUTF(), dis.readUTF());
             }
             return new TaskData(graph, decodeStringList(dis.readAllBytes()));
+        }
+    }
+
+    public record AgentRef(String stageType, String host, int port) {}
+
+    public static byte[] encodeAgentRemove(String stageType, String host, int port) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (DataOutputStream dos = new DataOutputStream(baos)) {
+            dos.writeUTF(stageType != null ? stageType : "");
+            dos.writeUTF(host != null ? host : "");
+            dos.writeInt(port);
+        }
+        return baos.toByteArray();
+    }
+
+    public static AgentRef decodeAgentRemove(byte[] data) throws IOException {
+        try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(data))) {
+            return new AgentRef(dis.readUTF(), dis.readUTF(), dis.readInt());
         }
     }
 }

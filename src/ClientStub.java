@@ -102,6 +102,11 @@ public class ClientStub {
         sendAndWait(MessageType.ADD_AGENT, null, payload);
     }
 
+    public void removeAgent(String stageType, String host, int port) throws IOException {
+        byte[] payload = Message.encodeAgentRemove(stageType, host, port);
+        sendAndWait(MessageType.REMOVE_AGENT, null, payload);
+    }
+
     // Põe a zero os tokens gastos por um cliente (não mexe nos da instituição).
     public void startNewClientWindow(String user) throws IOException {
         sendAndWait(MessageType.NEW_CLIENT_WINDOW, null, Message.encodeString(user));

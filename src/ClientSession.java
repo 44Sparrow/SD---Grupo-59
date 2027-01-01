@@ -174,6 +174,8 @@ public class ClientSession {
             enqueue(new Message(reqId, MessageType.RESPONSE_OK, payload));
         } else if (type == MessageType.ADD_AGENT) {
             addAgent(reqId, msg.getPayload());
+        } else if (type == MessageType.REMOVE_AGENT) {
+            removeAgent(reqId, msg.getPayload());
         } else if (type == MessageType.SUBMIT_TASK) {
             submitTask(reqId, msg.getPayload());
         } else if (type == MessageType.NEW_CLIENT_WINDOW
@@ -243,11 +245,16 @@ public class ClientSession {
     }
 
     private void addAgent(int reqId, byte[] payload) throws IOException, InterruptedException {
-        DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
-        String stageType = in.readUTF();
-        String host = in.readUTF();
-        int port = in.readInt();
-        int n = in.readInt();
+        String stageType;
+        String host;
+        int port;
+        int n;
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
+            stageType = in.readUTF();
+            host = in.readUTF();
+            port = in.readInt();
+            n = in.readInt();
+        }
         try {
             server.addAgent(stageType, host, port, n);
         } catch (IOException | IllegalArgumentException e) {
@@ -255,6 +262,15 @@ public class ClientSession {
             return;
         }
         reply(reqId, true, "Agente adicionado.");
+    }
+
+    private void removeAgent(int reqId, byte[] payload) throws IOException, InterruptedException {
+        Message.AgentRef ref = Message.decodeAgentRemove(payload);
+        try {
+            server.removeAgent(ref.stageType(), ref.host(), ref.port(), this, reqId);
+        } catch (IllegalArgumentException e) {
+            reply(reqId, false, "Não foi possível remover o agente: " + e.getMessage());
+        }
     }
 
     private void reply(int reqId, boolean ok, String text) throws IOException, InterruptedException {

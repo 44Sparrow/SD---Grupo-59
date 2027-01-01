@@ -222,6 +222,20 @@ public class CoordinatorServer {
         }
     }
 
+    public void removeAgent(String stageType, String host, int port, ClientSession admin, int reqId) {
+        StageTypeQueue queue = findQueue(stageType);
+        if (queue == null) {
+            throw new IllegalArgumentException("não existem agentes do tipo " + stageType + ".");
+        }
+        AgentInfo agent = queue.findAgent(host, port);
+        if (agent == null) {
+            throw new IllegalArgumentException("agente não encontrado ou já em remoção.");
+        }
+        if (!queue.startRemoval(agent, admin, reqId)) {
+            throw new IllegalArgumentException("o agente já está a ser removido.");
+        }
+    }
+
     public long getAgentReconnectTimeoutMs() {
         return agentReconnectTimeoutMs;
     }
