@@ -176,7 +176,7 @@ public class ClientSession {
                 || type == MessageType.NEW_INSTITUTION_WINDOW) {
             startNewWindow(reqId, type, Message.decodeString(msg.getPayload()));
         } else {
-            reply(reqId, false, "Operação ainda não suportada neste bloco: " + type);
+            reply(reqId, false, "Pedido inválido.");
         }
     }
 
@@ -259,9 +259,16 @@ public class ClientSession {
     }
 
     private void removeAgent(int reqId, byte[] payload) throws IOException, InterruptedException {
-        Message.AgentRef ref = Message.decodeAgentRemove(payload);
+        String stageType;
+        String host;
+        int port;
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
+            stageType = in.readUTF();
+            host = in.readUTF();
+            port = in.readInt();
+        }
         try {
-            server.removeAgent(ref.stageType, ref.host, ref.port, this, reqId);
+            server.removeAgent(stageType, host, port, this, reqId);
         } catch (IOException e) {
             reply(reqId, false, "Não foi possível remover o agente: " + e.getMessage());
         }

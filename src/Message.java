@@ -171,18 +171,6 @@ public class Message {
         }
     }
 
-    public static class AgentRef {
-        final String stageType;
-        final String host;
-        final int port;
-
-        AgentRef(String stageType, String host, int port) {
-            this.stageType = stageType;
-            this.host = host;
-            this.port = port;
-        }
-    }
-
     public static byte[] encodeAgentRemove(String stageType, String host, int port) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream dos = new DataOutputStream(baos)) {
@@ -191,11 +179,5 @@ public class Message {
             dos.writeInt(port);
         }
         return baos.toByteArray();
-    }
-
-    public static AgentRef decodeAgentRemove(byte[] data) throws IOException {
-        try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(data))) {
-            return new AgentRef(dis.readUTF(), dis.readUTF(), dis.readInt());
-        }
     }
 }

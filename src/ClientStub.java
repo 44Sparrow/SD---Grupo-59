@@ -129,7 +129,7 @@ public class ClientStub {
         try {
             msg.writeTo(out);
         } catch (IOException e) {
-            failRequest(reqId, "Erro ao enviar pedido: " + e.getMessage());
+            throw new IOException("Erro ao enviar pedido: " + e.getMessage());
         } finally {
             writeLock.unlock();
         }
@@ -147,20 +147,6 @@ public class ClientStub {
                 throw new IOException(pending.errorMessage);
             }
             return pending.response;
-        } finally {
-            pendingLock.unlock();
-        }
-    }
-
-    private void failRequest(int reqId, String reason) {
-        pendingLock.lock();
-        try {
-            PendingRequest pending = pendingRequests.remove(reqId);
-            if (pending != null) {
-                pending.failed = true;
-                pending.errorMessage = reason;
-                pending.responseReady.signal();
-            }
         } finally {
             pendingLock.unlock();
         }
