@@ -1,16 +1,16 @@
 enum AgentStatus { ACTIVE, REMOVING }
 
-// Os dados de um agente registado. Os que mudam são protegidos pelo lock da StageTypeQueue do seu tipo.
+// dados de um agente, o que muda aqui usa o lock da StageTypeQueue
 public class AgentInfo {
     final String host;
     final int port;
     final int maxConcurrencyN;
 
     AgentStatus status = AgentStatus.ACTIVE;
-    int runningWorkers;  // workers que ainda não terminaram
-    int busyConnections; // workers que não estão à espera de uma etapa
+    int runningWorkers;  // workers que ainda estão a correr
+    int busyConnections; // workers ocupados com uma etapa
 
-    // Quem pediu a remoção (null se ninguém pediu).
+    // quem pediu para remover (null se ninguém pediu)
     ClientSession removeRequester;
     int removeRequestId;
 

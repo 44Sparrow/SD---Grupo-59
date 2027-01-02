@@ -6,9 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 
-// Grafo dirigido, em que cada nó tem um identificador e uma etiqueta.
-//
-// Exemplo:
+// grafo dirigido, cada nó tem um id e uma etiqueta
 //
 //              +--> b (Y) --+
 //   a (X) -----+            +--> d (X)
@@ -17,13 +15,13 @@ import java.util.Queue;
 //   nodes      = { a=X, b=Y, c=Z, d=X }
 //   successors = { a=[b, c], b=[d], c=[d], d=[] }
 public class Graph {
-    // Identificador do nó -> etiqueta. Vários nós podem ter a mesma etiqueta.
+    // id -> etiqueta, pode haver etiquetas repetidas
     private final Map<String, String> nodes = new HashMap<>();
 
-    // Identificador do nó -> nós para onde tem uma aresta.
+    // id -> nós a seguir
     private final Map<String, List<String>> successors = new HashMap<>();
 
-    // Acrescenta um nó, ainda sem arestas.
+    // novo nó sem arestas
     public void addNode(String id, String label) throws IOException {
         if (nodes.containsKey(id)) {
             throw new IOException("Nó repetido: " + id);
@@ -32,7 +30,7 @@ public class Graph {
         successors.put(id, new ArrayList<>());
     }
 
-    // Acrescenta uma aresta entre dois nós que já existem.
+    // liga dois nós que já existem
     public void addEdge(String from, String to) throws IOException {
         if (!nodes.containsKey(from) || !nodes.containsKey(to)) {
             throw new IOException("Aresta com um nó que não existe: " + from + " -> " + to);
@@ -51,10 +49,10 @@ public class Graph {
         return successors.get(id);
     }
 
-    // Número de predecessores de cada nó. No exemplo: a=0, b=1, c=1, d=2.
+    // quantos predecessores tem cada nó, no exemplo: a=0, b=1, c=1, d=2
     public Map<String, Integer> countPredecessors() {
         Map<String, Integer> counts = new HashMap<>();
-        // Começam todos a 0, para os nós sem predecessores também ficarem no mapa.
+        // começa tudo a 0 para os nós sem predecessores também aparecerem
         for (String id : nodes.keySet()) {
             counts.put(id, 0);
         }
@@ -66,11 +64,10 @@ public class Graph {
         return counts;
     }
 
-    // Lança IOException se o grafo tiver ciclos ou se não tiver exatamente uma entrada
-    // (nó sem predecessores) e uma saída (nó sem sucessores).
+    // dá IOException se houver ciclos ou se não houver só uma entrada e uma saída
     public void validate() throws IOException {
-        Map<String, Integer> missing = countPredecessors(); // predecessores por visitar
-        Queue<String> ready = new ArrayDeque<>();           // nós que já podem ser visitados
+        Map<String, Integer> missing = countPredecessors(); // predecessores que faltam visitar
+        Queue<String> ready = new ArrayDeque<>();           // nós que já podemos visitar
         int exits = 0;
 
         for (String id : nodes.keySet()) {
@@ -88,7 +85,7 @@ public class Graph {
             throw new IOException("O grafo deve ter um nó de saída, mas tem " + exits + ".");
         }
 
-        // Ordenação topológica: um nó só é visitado depois de todos os seus predecessores.
+        // só visitamos um nó depois de visitar os predecessores todos
         int visited = 0;
         while (!ready.isEmpty()) {
             String id = ready.remove();
@@ -101,7 +98,7 @@ public class Graph {
             }
         }
 
-        // Os nós de um ciclo esperam uns pelos outros e nunca chegam a ser visitados.
+        // se houver um ciclo os nós dele nunca são visitados
         if (visited != nodes.size()) {
             throw new IOException("O grafo tem um ciclo.");
         }

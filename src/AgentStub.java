@@ -7,7 +7,7 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
 
-// Uma ligação a um agente. É usada por uma só thread, por isso não precisa de locks.
+// ligação a um agente, só uma thread é que a usa por isso não tem locks
 public class AgentStub {
     private final Socket socket;
     private final DataInputStream in;
@@ -19,8 +19,8 @@ public class AgentStub {
         out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
     }
 
-    // Envia os inputs de uma etapa e espera pelo output.
-    // Se lançar IOException, a ligação já não serve: fecha-se e cria-se outro stub.
+    // manda os inputs e espera pelo output
+    // se der IOException temos de criar outro stub
     public List<String> execute(List<String> inputs) throws IOException {
         out.writeInt(inputs.size());
         for (String input : inputs) {

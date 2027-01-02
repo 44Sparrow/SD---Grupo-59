@@ -1,7 +1,7 @@
 import java.io.IOException;
 import java.util.List;
 
-// Uma thread por ligação a um agente: tira uma etapa da fila, executa-a no agente e repete.
+// thread de uma ligação a um agente, vai buscando etapas à fila e executa-as
 public class AgentWorker implements Runnable {
     private static final long RETRY_MS = 1000;
 
@@ -10,7 +10,7 @@ public class AgentWorker implements Runnable {
     private final AgentInfo agent;
     private AgentStub stub;
 
-    // Lança IOException se o agente não estiver a correr.
+    // dá IOException se o agente não estiver ligado
     public AgentWorker(CoordinatorServer server, StageTypeQueue queue, AgentInfo agent) throws IOException {
         this.server = server;
         this.queue = queue;
@@ -21,7 +21,7 @@ public class AgentWorker implements Runnable {
     @Override
     public void run() {
         try {
-            // Espera por uma etapa. Só recebe null quando o agente está a ser removido.
+            // só vem null quando o agente está a ser removido
             Stage stage = queue.dequeueReady(agent);
             while (stage != null) {
                 runStage(stage);
@@ -30,7 +30,7 @@ public class AgentWorker implements Runnable {
 
             stub.close();
             if (queue.onWorkerExited(agent)) {
-                // Era o último agente deste tipo: as tarefas que precisam dele dão erro.
+                // já não há agentes deste tipo, cancelamos as tarefas que precisam dele
                 server.cancelTasksOfType(queue.getStageType());
             }
         } catch (InterruptedException e) {
@@ -39,17 +39,17 @@ public class AgentWorker implements Runnable {
 
     private void runStage(Stage stage) throws InterruptedException {
         if (!server.stageSent(stage)) {
-            return; // A tarefa foi cancelada enquanto a etapa estava na fila.
+            return; // a tarefa foi cancelada entretanto
         }
 
         List<String> output;
         try {
             output = stub.execute(stage.getCollectedInputs());
         } catch (IOException e) {
-            // A ligação caiu: a etapa volta à fila, para outra ligação a poder executar.
+            // a ligação foi abaixo, a etapa volta para a fila
             queue.enqueueReady(stage);
             if (!tryReconnect()) {
-                // O agente não voltou a tempo: é removido, sem administrador para avisar.
+                // o agente não voltou, removemos
                 queue.startRemoval(agent, null, 0);
             }
             return;
@@ -57,7 +57,7 @@ public class AgentWorker implements Runnable {
         server.stageCompleted(stage, output);
     }
 
-    // Tenta religar até acabar o prazo definido no servidor.
+    // vai tentando ligar outra vez até passar o tempo limite
     private boolean tryReconnect() throws InterruptedException {
         stub.close();
         long deadline = System.currentTimeMillis() + server.getAgentReconnectTimeoutMs();

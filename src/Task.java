@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
-// Uma tarefa em curso: as etapas do grafo e o que falta para cada uma arrancar.
+// uma tarefa que está a correr e as suas etapas
 public class Task {
     private final int requestId;
     private final ClientSession owner;
@@ -16,7 +16,7 @@ public class Task {
     private boolean finished = false;
     private int blockedCount = 0; // etapas bloqueadas por falta de tokens
 
-    // O grafo já tem de estar validado.
+    // o grafo já vem validado
     public Task(int requestId, ClientSession owner, Graph graph, List<String> input) {
         this.requestId = requestId;
         this.owner = owner;
@@ -60,8 +60,8 @@ public class Task {
         return entryStage;
     }
 
-    // Entrega o output às sucessoras e devolve as que ficaram prontas.
-    // Se a tarefa já acabou (foi cancelada), o output é ignorado.
+    // passa o output às etapas seguintes e devolve as que já podem começar
+    // se a tarefa foi cancelada ignora o output
     public List<Stage> onStageCompleted(Stage stage, List<String> output) {
         List<Stage> ready = new ArrayList<>();
         taskLock.lock();
@@ -81,7 +81,7 @@ public class Task {
         }
     }
 
-    // Uma etapa ficou bloqueada. O cliente só é avisado na primeira.
+    // só avisamos o cliente na primeira etapa que bloqueia
     public void onStageBlocked() {
         taskLock.lock();
         try {
@@ -94,9 +94,8 @@ public class Task {
         }
     }
 
-    // Uma etapa deixou de estar bloqueada. O cliente só é avisado quando já não resta nenhuma.
-    // Pode ser chamado antes do onStageBlocked da mesma etapa, se a nova janela começar nesse instante.
-    // O contador passa então por -1 e volta a 0, sem avisos.
+    // só avisamos quando já não houver nenhuma bloqueada
+    // pode ser chamado antes do onStageBlocked, aí o contador vai a -1 e volta a 0 sem avisos
     public void onStageResumed() {
         taskLock.lock();
         try {
@@ -109,13 +108,13 @@ public class Task {
         }
     }
 
-    // Chama-se com o lock da tarefa, para os avisos seguirem pela ordem certa e nunca depois da resposta.
-    // Só põe a mensagem na fila de saída: quem escreve no socket é a thread de escrita do cliente.
+    // chamar com o lock da tarefa, para os avisos irem por ordem e antes da resposta
+    // isto só mete na fila, quem envia é a thread de escrita
     private void notifyOwner(MessageType type) {
         owner.enqueueTaskResponse(new Message(requestId, type, null));
     }
 
-    // Se ainda falta executar alguma etapa deste tipo.
+    // se ainda falta alguma etapa deste tipo
     public boolean needsType(String stageType) {
         taskLock.lock();
         try {
@@ -130,7 +129,7 @@ public class Task {
         }
     }
 
-    // O número, o estado e o progresso da tarefa, em texto.
+    // estado da tarefa em texto
     public String describe() {
         taskLock.lock();
         try {
@@ -152,12 +151,12 @@ public class Task {
         }
     }
 
-    // Soma a cada tipo as etapas desta tarefa que ainda esperam por outras.
+    // conta as etapas à espera de outras, por tipo
     public void countWaiting(Map<String, Integer> countByType) {
         taskLock.lock();
         try {
             if (finished) {
-                return; // Foi cancelada: as que faltavam já não vão correr.
+                return; // foi cancelada, já não vão correr
             }
             for (Stage stage : stages) {
                 if (stage.isWaiting()) {
@@ -170,7 +169,7 @@ public class Task {
         }
     }
 
-    // Só devolve true à primeira thread que a chama, para o cliente receber uma única resposta.
+    // só dá true à primeira, para não mandar duas respostas
     public boolean finish() {
         taskLock.lock();
         try {

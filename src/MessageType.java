@@ -1,6 +1,6 @@
 import java.io.IOException;
 
-// Os tipos de mensagem entre o cliente e o servidor. Na rede só vai o código.
+// tipos de mensagens, só o número é que é enviado
 public enum MessageType {
     REGISTER(1),
     LOGIN(2),
@@ -29,7 +29,7 @@ public enum MessageType {
         return code;
     }
 
-    // Os códigos de 10 a 19 são pedidos que só o administrador pode fazer.
+    // do 10 ao 19 é só para o admin
     public boolean isAdminOnly() {
         return code >= 10 && code < 20;
     }

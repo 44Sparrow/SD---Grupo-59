@@ -1,9 +1,8 @@
 import java.util.ArrayList;
 import java.util.List;
 
-// Uma etapa de uma tarefa.
-// O contador e os inputs só mudam dentro do lock da tarefa. Quando a etapa fica pronta,
-// já ninguém lhe acrescenta inputs, por isso o worker pode lê-los sem lock.
+// uma etapa de uma tarefa, usa o lock da tarefa
+// depois de estar pronta já ninguém mexe nos inputs, o worker pode ler sem lock
 public class Stage {
     private final String stageId;
     private final String stageType;
@@ -11,9 +10,9 @@ public class Stage {
     private final List<Stage> successors = new ArrayList<>();
     private final List<String> collectedInputs = new ArrayList<>();
 
-    private int pendingPredecessors; // etapas que ainda têm de acabar antes desta
+    private int pendingPredecessors; // quantas etapas faltam acabar antes desta
     private boolean completed = false;
-    boolean tokensCommitted = false; // se já pagou os tokens; protegido pelo lock da instituição
+    boolean tokensCommitted = false; // se já pagou, usa o lock da instituição
 
     public Stage(String stageId, String stageType, Task task, int pendingPredecessors) {
         this.stageId = stageId;
@@ -42,21 +41,21 @@ public class Stage {
         return collectedInputs;
     }
 
-    // A etapa de saída é a única sem sucessoras.
+    // a última etapa não tem sucessoras
     public boolean isExit() {
         return successors.isEmpty();
     }
 
-    // Os métodos seguintes chamam-se com o lock da tarefa.
+    // daqui para baixo é preciso ter o lock da tarefa
 
-    // Recebe o output de uma predecessora. Devolve true se era a última que faltava.
+    // junta o output de uma etapa anterior, true se já não falta nenhuma
     boolean addInput(List<String> data) {
         collectedInputs.addAll(data);
         pendingPredecessors--;
         return pendingPredecessors == 0;
     }
 
-    // Se ainda espera pelo output de outras etapas.
+    // ainda está à espera de outras etapas
     boolean isWaiting() {
         return pendingPredecessors > 0;
     }

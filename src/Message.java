@@ -7,8 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-// Uma mensagem entre o cliente e o servidor, e a conversão dos conteúdos de e para bytes.
-// Formato: requestId (int) | tipo (int) | tamanho (int) | conteúdo (bytes).
+// mensagem entre cliente e servidor
+// requestId (int) | tipo (int) | tamanho (int) | conteúdo (bytes)
 public class Message {
     private final int requestId;
     private final MessageType type;
@@ -121,7 +121,7 @@ public class Message {
         return baos.toByteArray();
     }
 
-    // O conteúdo de um pedido SUBMIT_TASK.
+    // o que vem num SUBMIT_TASK
     public static class TaskData {
         final Graph graph;
         final List<String> input;
@@ -132,7 +132,7 @@ public class Message {
         }
     }
 
-    // Formato: nº de etapas, (id, tipo) de cada uma, nº de ligações, (origem, destino) de cada uma, input.
+    // nº de etapas, (id, tipo) de cada, nº de ligações, (origem, destino) de cada, input
     public static byte[] encodeTask(Graph graph, List<String> input) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream dos = new DataOutputStream(baos)) {
@@ -155,7 +155,7 @@ public class Message {
         return baos.toByteArray();
     }
 
-    // Lança IOException se houver etapas repetidas ou ligações inválidas.
+    // dá IOException se houver etapas repetidas ou ligações erradas
     public static TaskData decodeTask(byte[] data) throws IOException {
         try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(data))) {
             Graph graph = new Graph();

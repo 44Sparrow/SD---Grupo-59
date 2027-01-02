@@ -5,8 +5,8 @@ import java.util.Queue;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
-// As etapas prontas de um tipo e os agentes que as executam.
-// Os workers desses agentes tiram daqui o trabalho.
+// fila das etapas prontas de um tipo e os agentes desse tipo
+// é daqui que os workers tiram as etapas
 public class StageTypeQueue {
     private final String stageType;
     private final ReentrantLock lock = new ReentrantLock();
@@ -31,7 +31,7 @@ public class StageTypeQueue {
         }
     }
 
-    // Põe uma etapa na fila e acorda um só worker. Devolve false se não houver agentes.
+    // mete na fila e acorda um worker, false se não houver agentes
     public boolean enqueueReady(Stage stage) {
         lock.lock();
         try {
@@ -46,8 +46,8 @@ public class StageTypeQueue {
         }
     }
 
-    // Tira a etapa mais antiga. Se a fila estiver vazia, dorme até chegar uma.
-    // Devolve null se o agente estiver a ser removido.
+    // tira a etapa mais antiga, se não houver nenhuma fica à espera
+    // null se o agente estiver a ser removido
     public Stage dequeueReady(AgentInfo agent) throws InterruptedException {
         lock.lock();
         try {
@@ -65,7 +65,7 @@ public class StageTypeQueue {
         }
     }
 
-    // Para cancelar uma tarefa. Devolve false se a etapa já não estava na fila.
+    // usado quando se cancela uma tarefa, false se já não estava na fila
     public boolean removeReady(Stage stage) {
         lock.lock();
         try {
@@ -75,7 +75,7 @@ public class StageTypeQueue {
         }
     }
 
-    // Chama-se antes de arrancar os workers do agente.
+    // tem de ser chamado antes de começar os workers
     public void addAgent(AgentInfo agent) {
         lock.lock();
         try {
@@ -85,7 +85,7 @@ public class StageTypeQueue {
         }
     }
 
-    // Não conta com os agentes que estão a ser removidos. Devolve null se não encontrar.
+    // null se não existir, não conta com os que estão a ser removidos
     public AgentInfo findAgent(String host, int port) {
         lock.lock();
         try {
@@ -100,7 +100,7 @@ public class StageTypeQueue {
         }
     }
 
-    // Os agentes deste tipo, em texto.
+    // estado dos agentes para o admin
     public List<String> describeAgents() {
         List<String> state = new ArrayList<>();
         lock.lock();
@@ -125,8 +125,7 @@ public class StageTypeQueue {
         }
     }
 
-    // A partir daqui, os workers deste agente não recebem mais etapas.
-    // Devolve false se o agente já estava a ser removido.
+    // o agente deixa de receber etapas, false se já estava a ser removido
     public boolean startRemoval(AgentInfo agent, ClientSession admin, int reqId) {
         lock.lock();
         try {
@@ -136,7 +135,7 @@ public class StageTypeQueue {
             agent.status = AgentStatus.REMOVING;
             agent.removeRequester = admin;
             agent.removeRequestId = reqId;
-            // Acorda todos, porque os workers dos vários agentes esperam na mesma condição.
+            // signalAll porque os workers de todos os agentes esperam na mesma condition
             stageAvailable.signalAll();
             return true;
         } finally {
@@ -144,8 +143,8 @@ public class StageTypeQueue {
         }
     }
 
-    // Cada worker avisa que terminou. O último retira o agente e confirma a remoção a quem a pediu.
-    // Devolve true se o tipo ficou sem agentes.
+    // o último worker a sair tira o agente e avisa o admin
+    // true se já não houver agentes deste tipo
     public boolean onWorkerExited(AgentInfo agent) throws InterruptedException {
         boolean noAgentsLeft;
         lock.lock();
@@ -160,7 +159,7 @@ public class StageTypeQueue {
             lock.unlock();
         }
 
-        // Fora do lock, porque o enqueue pode ficar à espera.
+        // fora do lock porque o enqueue pode ficar à espera
         if (agent.removeRequester != null) {
             agent.removeRequester.enqueue(
                     new Message(agent.removeRequestId, MessageType.RESPONSE_OK, null));

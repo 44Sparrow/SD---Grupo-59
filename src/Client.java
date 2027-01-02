@@ -2,37 +2,32 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Scanner;
 
-// Interface do utilizador, pelo terminal. Só lê o que se escreve e mostra os resultados: a comunicação
-// com o servidor é toda feita pelo ClientStub, que é a biblioteca do cliente.
-//
-// Threads:
-//   - a principal mostra os menus e lê o teclado;
-//   - uma por cada pedido que pode demorar (submeter uma tarefa ou remover um agente);
-//   - a de leitura do ClientStub, que chama os métodos do NotificationListener, no fim deste ficheiro.
+// menu no terminal, a parte da rede está toda no ClientStub
+// a thread principal trata dos menus, submeter tarefas e remover agentes
+// correm em threads à parte porque podem demorar
 public class Client implements NotificationListener {
     private final ClientStub stub = new ClientStub();
-    private final Scanner in = new Scanner(System.in); // só é usado pela thread principal
+    private final Scanner in = new Scanner(System.in); // só a thread principal é que usa
     private boolean connected = false;
-    private String user; // nome de quem fez login (null até lá)
+    private String user; // null antes do login
 
-    // Começa pelo menu inicial. Depois do login, o menu depende de quem entrou.
+    // menu inicial e depois o menu de quem entrou
     public static void main(String[] args) {
         Client client = new Client();
         try {
             client.startMenu();
-            if (client.user.equals("admin")) { // o nome do administrador é fixo no servidor
+            if (client.user.equals("admin")) { // o nome do admin é sempre este
                 client.adminMenu();
             } else {
                 client.clientMenu();
             }
         } catch (Exception e) {
-            // O Scanner lança isto quando o input acaba (Ctrl+D): termina sem mostrar um erro.
+            // acontece com o Ctrl+D, saímos sem mostrar erro
             client.stub.close();
         }
     }
 
-    // Menu inicial: repete até o login ser aceite.
-    // Em todos os menus, um erro só mostra a mensagem e volta a mostrar as opções.
+    // repete até fazer login, se der erro mostra a mensagem e volta ao menu
     private void startMenu() {
         while (user == null) {
             System.out.println("""
@@ -53,7 +48,7 @@ public class Client implements NotificationListener {
         }
     }
 
-    // Menu de um cliente normal. Não tem opção para fechar, porque essa só existe no do administrador.
+    // menu do cliente
     private void clientMenu() {
         while (true) {
             System.out.println("""
@@ -72,7 +67,7 @@ public class Client implements NotificationListener {
         }
     }
 
-    // Menu do administrador.
+    // menu do admin
     private void adminMenu() {
         while (true) {
             System.out.println("""
@@ -97,7 +92,7 @@ public class Client implements NotificationListener {
                     }
                     case "5" -> show(stub.queryAdminState());
                     case "6" -> {
-                        // Fecha a ligação deste administrador. O servidor continua a correr.
+                        // só fecha o admin, o servidor continua
                         stub.close();
                         return;
                     }
@@ -109,26 +104,26 @@ public class Client implements NotificationListener {
         }
     }
 
-    // Abre a ligação ao servidor. Só há uma por cliente, usada por todos os pedidos.
+    // liga ao servidor, só há uma ligação por cliente
     private void connect() throws IOException {
         if (connected) {
             throw new IOException("já existe uma ligação.");
         }
         String host = ask("Endereço");
         int port = askPort();
-        stub.connect(host, port, this); // "this" porque é este objeto que recebe as notificações
+        stub.connect(host, port, this); // this porque é esta classe que recebe os avisos
         connected = true;
         System.out.println("Ligado.");
     }
 
-    // Cria a conta. Se a instituição não existir, o servidor também a cria.
+    // cria a conta
     private void register() throws IOException {
         checkConnected();
         stub.register(ask("Nome"), ask("Palavra-passe"), ask("Instituição"));
         System.out.println("Registado. Falta fazer login.");
     }
 
-    // Se o servidor recusar, o stub.login lança IOException e o user continua a null.
+    // se o login falhar o user continua a null
     private void login() throws IOException {
         checkConnected();
         String name = ask("Nome");
@@ -136,15 +131,15 @@ public class Client implements NotificationListener {
         user = name;
     }
 
-    // Antes do connect não há ligação por onde enviar pedidos.
+    // não dá para fazer pedidos sem connect
     private void checkConnected() throws IOException {
         if (!connected) {
             throw new IOException("primeiro é preciso fazer connect.");
         }
     }
 
-    // Lê uma tarefa e envia-a. O stub.submitTask só volta quando chega o resultado, por isso é chamado
-    // numa thread própria: o menu continua disponível e podem correr várias tarefas ao mesmo tempo.
+    // lê a tarefa e manda numa thread à parte
+    // assim o menu não fica preso e dá para ter várias tarefas ao mesmo tempo
     private void submitTask() throws IOException {
         String name = ask("Nome da tarefa");
         Graph graph = askGraph();
@@ -161,8 +156,8 @@ public class Client implements NotificationListener {
         }
     }
 
-    // Constrói o grafo: cada etapa é um nó, com o tipo como etiqueta, e cada ligação é uma aresta.
-    // Aqui só se deteta o que está mal escrito. Os ciclos e os tipos sem agentes são recusados pelo servidor.
+    // faz o grafo com as etapas e as ligações
+    // os ciclos e os tipos sem agentes é o servidor que verifica
     private Graph askGraph() throws IOException {
         Graph graph = new Graph();
         for (String stage : askWords("Etapas (ex: a1:A b:B c:C a2:A)")) {
@@ -176,7 +171,7 @@ public class Client implements NotificationListener {
         return graph;
     }
 
-    // Regista um agente que já esteja a correr. O servidor liga-se logo a ele e dá erro se não conseguir.
+    // o agente já tem de estar a correr
     private void addAgent() throws IOException {
         String type = ask("Tipo");
         String host = ask("Endereço");
@@ -185,8 +180,7 @@ public class Client implements NotificationListener {
         System.out.println("Agente adicionado.");
     }
 
-    // O servidor só confirma a remoção quando acabarem as etapas que o agente está a executar.
-    // Como pode demorar, também é pedida numa thread própria.
+    // numa thread à parte, porque o servidor só responde quando o agente acabar o que está a fazer
     private void removeAgent() throws IOException {
         String type = ask("Tipo");
         String host = ask("Endereço");
@@ -204,26 +198,26 @@ public class Client implements NotificationListener {
         }
     }
 
-    // Mostra as linhas que o servidor devolve nas consultas de estado.
+    // mostra as linhas do estado
     private void show(List<String> lines) {
         for (String line : lines) {
             System.out.println(line);
         }
     }
 
-    // Faz uma pergunta e devolve a resposta, sem espaços no início nem no fim.
+    // faz a pergunta e lê a resposta
     private String ask(String question) {
         System.out.print(question + ": ");
         return in.nextLine().trim();
     }
 
-    // Lê uma linha e separa-a por espaços. Uma linha vazia dá uma lista vazia (ex: grafo sem ligações).
+    // separa por espaços, linha vazia dá lista vazia
     private List<String> askWords(String question) {
         String line = ask(question);
         return line.isEmpty() ? List.of() : List.of(line.split(" +"));
     }
 
-    // Lança IOException se não for um número, para o menu tratar este erro como os outros.
+    // IOException para o menu tratar como os outros erros
     private int askNumber(String question) throws IOException {
         try {
             return Integer.parseInt(ask(question));
@@ -232,7 +226,7 @@ public class Client implements NotificationListener {
         }
     }
 
-    // Verifica os limites aqui, porque o Socket não lança IOException com um porto impossível.
+    // verificamos aqui porque o Socket não dá IOException com portos inválidos
     private int askPort() throws IOException {
         int port = askNumber("Porto");
         if (port < 1 || port > 65535) {
@@ -241,7 +235,7 @@ public class Client implements NotificationListener {
         return port;
     }
 
-    // Separa, por exemplo, "a1:A" em "a1" e "A".
+    // "a1:A" fica "a1" e "A"
     private String[] split(String text, String separator) throws IOException {
         String[] parts = text.split(separator);
         if (parts.length != 2) {
@@ -250,23 +244,22 @@ public class Client implements NotificationListener {
         return parts;
     }
 
-    // Métodos do NotificationListener. Quem os chama é a thread de leitura do ClientStub, quando chega
-    // uma notificação. Como pode ser a meio de um menu, as mensagens começam por mudar de linha.
+    // avisos, chamados pela thread de leitura do ClientStub
+    // começam com \n porque podem aparecer a meio do menu
 
-    // Uma etapa da tarefa ficou sem tokens e está à espera deles.
+    // ficou sem tokens
     @Override
     public void onTaskBlocked(String taskName) {
         System.out.println("\n[" + taskName + "] bloqueada por falta de tokens.");
     }
 
-    // Já há tokens (ex: o administrador iniciou uma nova janela) e a tarefa continua.
+    // já há tokens, a tarefa continua
     @Override
     public void onTaskResumed(String taskName) {
         System.out.println("\n[" + taskName + "] retomada.");
     }
 
-    // Sem ligação não há mais nada a fazer. O System.exit é preciso porque a thread principal está
-    // parada à espera do teclado.
+    // exit porque a thread principal está presa à espera do teclado
     @Override
     public void onConnectionLost() {
         System.out.println("\nA ligação ao servidor caiu.");

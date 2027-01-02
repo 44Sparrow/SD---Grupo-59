@@ -69,8 +69,8 @@ public class ClientStub {
         sendAndWait(MessageType.LOGIN, null, payload);
     }
 
-    // Envia uma tarefa e espera pelo resultado. O taskName só serve para a identificar nas notificações.
-    // Lança IOException se a tarefa for recusada, der erro ou se a ligação cair.
+    // manda a tarefa e espera pelo resultado, o taskName é só para os avisos
+    // dá IOException se for recusada ou se a ligação cair
     public List<String> submitTask(String taskName, Graph graph, List<String> input) throws IOException {
         byte[] payload = Message.encodeTask(graph, input);
         Message resp = sendAndWait(MessageType.SUBMIT_TASK, taskName, payload);
@@ -97,12 +97,12 @@ public class ClientStub {
         sendAndWait(MessageType.REMOVE_AGENT, null, payload);
     }
 
-    // Põe a zero os tokens gastos por um cliente (não mexe nos da instituição).
+    // só mexe nos tokens do cliente
     public void startNewClientWindow(String user) throws IOException {
         sendAndWait(MessageType.NEW_CLIENT_WINDOW, null, Message.encodeString(user));
     }
 
-    // Põe a zero os tokens gastos por uma instituição (não mexe nos dos seus clientes).
+    // só mexe nos tokens da instituição
     public void startNewInstitutionWindow(String inst) throws IOException {
         sendAndWait(MessageType.NEW_INSTITUTION_WINDOW, null, Message.encodeString(inst));
     }
@@ -194,7 +194,7 @@ public class ClientStub {
         }
     }
 
-    // A notificação só traz o requestId: é aqui que se descobre o nome da tarefa.
+    // o aviso só traz o requestId, vamos ver aqui o nome da tarefa
     private void notifyListener(Message msg) {
         PendingRequest pending;
         pendingLock.lock();
@@ -213,7 +213,7 @@ public class ClientStub {
         }
     }
 
-    // Acorda com erro todas as threads à espera. Devolve false se a ligação já estava fechada.
+    // acorda todas as threads à espera e dá-lhes erro, false se já estava fechado
     private boolean failAllPending(String reason) {
         pendingLock.lock();
         try {

@@ -24,9 +24,9 @@ public class ClientSession {
     private final Condition queueNotEmpty = sessionLock.newCondition();
     private final Condition queueNotFull = sessionLock.newCondition();
     private final ArrayDeque<Message> outboundQueue = new ArrayDeque<>();
-    private final Map<Integer, Task> tasks = new HashMap<>(); // requestId -> tarefa em curso
+    private final Map<Integer, Task> tasks = new HashMap<>(); // requestId -> tarefa
 
-    private User user; // null até ao login
+    private User user; // null antes do login
     private boolean isAdmin = false;
     private boolean closed = false;
 
@@ -42,7 +42,7 @@ public class ClientSession {
         new Thread(() -> writerLoop(), "escrita").start();
     }
 
-    // Devolve null se ainda não fez login.
+    // null se ainda não fez login
     public User getUser() {
         sessionLock.lock();
         try {
@@ -52,7 +52,7 @@ public class ClientSession {
         }
     }
 
-    // Devolve false se o cliente já tiver o máximo de tarefas em curso ou se já se tiver desligado.
+    // false se já tem tarefas a mais ou se já se desligou
     public boolean addTask(Task task) {
         sessionLock.lock();
         try {
@@ -66,7 +66,7 @@ public class ClientSession {
         }
     }
 
-    // Cópia, para se poder percorrer sem o lock.
+    // devolve uma cópia para não precisar do lock depois
     public List<Task> getTasks() {
         sessionLock.lock();
         try {
@@ -76,10 +76,9 @@ public class ClientSession {
         }
     }
 
-    // A resposta final e as notificações de uma tarefa. Nunca espera, mesmo com a fila cheia, para
-    // que um cliente lento não prenda as threads dos agentes. A fila não cresce sem limite, porque
-    // cada tarefa só tem uma resposta, cada etapa só bloqueia uma vez, e a tarefa continua a contar
-    // para o máximo até a resposta ser escrita.
+    // para a resposta e os avisos de uma tarefa
+    // não espera mesmo com a fila cheia, senão um cliente lento prendia os agentes
+    // a fila não cresce para sempre porque há um máximo de tarefas por cliente
     public void enqueueTaskResponse(Message msg) {
         sessionLock.lock();
         try {
@@ -93,7 +92,7 @@ public class ClientSession {
         }
     }
 
-    // Espera se a fila estiver cheia, por isso só deve ser chamada pela thread de leitura deste cliente.
+    // se a fila estiver cheia fica à espera, só a thread de leitura é que deve usar este
     public void enqueue(Message msg) throws InterruptedException {
         sessionLock.lock();
         try {
@@ -117,7 +116,7 @@ public class ClientSession {
                 handleMessage(msg);
             }
         } catch (EOFException e) {
-            // O cliente desligou-se.
+            // o cliente saiu
         } catch (InterruptedException e) {
         } catch (IOException e) {
             System.err.println("Erro na leitura da sessão: " + e.getMessage());
@@ -180,7 +179,7 @@ public class ClientSession {
         }
     }
 
-    // Cada ligação só faz um login, e cada utilizador só pode ter uma ligação.
+    // um login por ligação e uma ligação por utilizador
     private void login(int reqId, AuthData auth) throws IOException, InterruptedException {
         if (getUser() != null) {
             reply(reqId, false, "Esta ligação já está autenticada.");
@@ -205,14 +204,14 @@ public class ClientSession {
             sessionLock.unlock();
         }
         if (alreadyClosed) {
-            // A ligação caiu durante o login: liberta o nome, para o utilizador poder voltar a entrar.
+            // a ligação caiu a meio do login, libertamos o nome para poder entrar outra vez
             server.disconnectClient(this);
             return;
         }
         reply(reqId, true, "Autenticado.");
     }
 
-    // Só responde já se a tarefa for recusada. Caso contrário, a resposta segue quando ela acabar.
+    // aqui só respondemos se a tarefa for recusada, senão a resposta vai no fim
     private void submitTask(int reqId, byte[] payload) throws IOException, InterruptedException {
         try {
             Message.TaskData data = Message.decodeTask(payload);
@@ -222,7 +221,7 @@ public class ClientSession {
         }
     }
 
-    // Nova janela de tokens para um cliente ou para uma instituição, conforme o tipo do pedido.
+    // nova janela de um cliente ou de uma instituição
     private void startNewWindow(int reqId, MessageType type, String name)
             throws IOException, InterruptedException {
         try {
@@ -309,8 +308,8 @@ public class ClientSession {
         }
     }
 
-    // Só depois de a resposta ser escrita é que a tarefa deixa de contar para o máximo.
-    // Não faz nada se a resposta era de outro tipo de pedido.
+    // a tarefa só deixa de contar depois de mandarmos a resposta
+    // se for outro tipo de pedido não faz nada
     private void removeTask(int reqId) {
         sessionLock.lock();
         try {

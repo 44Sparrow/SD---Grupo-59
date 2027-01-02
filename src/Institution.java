@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
-// Uma instituição: os seus tokens, os dos seus clientes e as etapas bloqueadas por falta deles.
-// Um só lock protege tudo, para se reservar no cliente e na instituição ao mesmo tempo.
+// guarda os tokens da instituição e dos clientes, e as etapas bloqueadas
+// é um lock para tudo porque temos de ver os dois limites ao mesmo tempo
 public class Institution {
     private final String name;
     private final int limitLI;
@@ -27,8 +27,8 @@ public class Institution {
         return name;
     }
 
-    // Reserva T tokens no cliente e na instituição, nos dois ou em nenhum.
-    // Sem saldo, a etapa fica na lista das bloqueadas e devolve false.
+    // reserva T tokens no cliente e na instituição
+    // se faltar num dos dois não reserva nada e a etapa fica bloqueada
     public boolean tryReserve(Stage stage) {
         lock.lock();
         try {
@@ -42,8 +42,8 @@ public class Institution {
         }
     }
 
-    // A etapa vai ser enviada ao agente: a reserva passa a consumo.
-    // Uma etapa repetida, porque o agente falhou, não paga outra vez.
+    // a etapa vai para o agente, os tokens reservados passam a gastos
+    // se for repetida porque o agente falhou não paga outra vez
     public void commitConsumption(Stage stage) {
         User user = stage.getTask().getUser();
         lock.lock();
@@ -61,14 +61,14 @@ public class Institution {
         }
     }
 
-    // A etapa foi cancelada antes de ser enviada: devolve os tokens que tinha reservados.
-    // Devolve as etapas bloqueadas que aproveitaram esse saldo, já com a reserva feita.
+    // a etapa não chegou a ser enviada, devolve os tokens
+    // devolve as bloqueadas que conseguiram ficar com eles
     public List<Stage> releaseReservation(Stage stage) {
         User user = stage.getTask().getUser();
         lock.lock();
         try {
             if (stage.tokensCommitted) {
-                return List.of(); // Já foi enviada uma vez, por isso conta como consumo.
+                return List.of(); // já foi enviada, os tokens ficam gastos
             }
             user.reserved -= costT;
             reserved -= costT;
@@ -78,7 +78,7 @@ public class Institution {
         }
     }
 
-    // Para cancelar uma tarefa. Devolve false se a etapa não estava bloqueada.
+    // usado quando se cancela uma tarefa, false se não estava bloqueada
     public boolean removeBlocked(Stage stage) {
         lock.lock();
         try {
@@ -88,8 +88,8 @@ public class Institution {
         }
     }
 
-    // Nova janela da instituição. Não mexe no consumo dos clientes.
-    // Devolve as etapas que deixaram de estar bloqueadas, já com a reserva feita.
+    // nova janela da instituição, os clientes ficam iguais
+    // devolve as etapas que já podem avançar
     public List<Stage> resetInstitutionWindow() {
         lock.lock();
         try {
@@ -100,7 +100,7 @@ public class Institution {
         }
     }
 
-    // Nova janela de um cliente. Não mexe no consumo da instituição.
+    // nova janela de um cliente, a instituição fica igual
     public List<Stage> resetClientWindow(User user) {
         lock.lock();
         try {
@@ -111,7 +111,7 @@ public class Institution {
         }
     }
 
-    // Os tokens usados pelo cliente e pela instituição, em texto. O uso soma o consumo e as reservas.
+    // tokens usados, a contar com os reservados
     public List<String> getUsage(User user) {
         lock.lock();
         try {
@@ -123,7 +123,7 @@ public class Institution {
         }
     }
 
-    // Para o administrador, que vê o consumo e as reservas em separado.
+    // para o admin, com gastos e reservados separados
     public String describeTokens() {
         lock.lock();
         try {
@@ -133,7 +133,7 @@ public class Institution {
         }
     }
 
-    // O mesmo para um dos seus clientes.
+    // igual mas para um cliente
     public String describeTokens(User user) {
         lock.lock();
         try {
@@ -144,7 +144,7 @@ public class Institution {
         }
     }
 
-    // Soma a cada tipo de etapa as que estão aqui bloqueadas.
+    // conta as bloqueadas de cada tipo
     public void countBlocked(Map<String, Integer> countByType) {
         lock.lock();
         try {
@@ -157,7 +157,7 @@ public class Institution {
         }
     }
 
-    // Os métodos seguintes chamam-se com o lock.
+    // daqui para baixo é preciso já ter o lock
 
     private boolean reserve(Stage stage) {
         User user = stage.getTask().getUser();
@@ -169,7 +169,7 @@ public class Institution {
         return true;
     }
 
-    // Volta a tentar as bloqueadas por ordem de chegada e tira da lista as que já têm saldo.
+    // tenta outra vez as bloqueadas, por ordem de chegada
     private List<Stage> retryBlocked() {
         List<Stage> resumed = new ArrayList<>();
         Iterator<Stage> it = blockedStages.iterator();
