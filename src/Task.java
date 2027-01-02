@@ -161,7 +161,8 @@ public class Task {
             }
             for (Stage stage : stages) {
                 if (stage.isWaiting()) {
-                    countByType.merge(stage.getStageType(), 1, Integer::sum);
+                    String type = stage.getStageType();
+                    countByType.put(type, countByType.getOrDefault(type, 0) + 1);
                 }
             }
         } finally {

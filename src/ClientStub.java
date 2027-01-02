@@ -56,9 +56,7 @@ public class ClientStub {
             pendingLock.unlock();
         }
 
-        Thread reader = new Thread(this::readerLoop, "leitura");
-        reader.setDaemon(true);
-        reader.start();
+        new Thread(() -> readerLoop(), "leitura").start();
     }
 
     public void register(String user, String pass, String inst) throws IOException {
@@ -138,20 +136,15 @@ public class ClientStub {
 
         pendingLock.lock();
         try {
-            while (!pending.completed && !pending.failed && !closed) {
+            while (!pending.completed && !pending.failed) {
                 try {
                     pending.responseReady.await();
                 } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    pendingRequests.remove(reqId);
                     throw new IOException("Pedido interrompido.");
                 }
             }
             if (pending.failed) {
                 throw new IOException(pending.errorMessage);
-            }
-            if (closed && !pending.completed) {
-                throw new IOException("Ligação encerrada antes de receber resposta.");
             }
             return pending.response;
         } finally {

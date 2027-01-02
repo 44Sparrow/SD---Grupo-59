@@ -2,18 +2,18 @@
 hide members
 hide circle
 
-class "Thread de leitura\n(uma por cliente)" as Leitura <<thread>>
-class "AgentWorker\n(um por ligação a agente)" as Worker <<thread>>
-class "Thread de escrita\n(uma por cliente)" as Escrita <<thread>>
+class "Thread de leitura\n(uma por cliente)" as Leitura
+class "AgentWorker\n(um por ligação a agente)" as Worker
+class "Thread de escrita\n(uma por cliente)" as Escrita
 
-class "StageTypeQueue\n(readyQueue, agents)" as Fila <<shared state>>
-class "ClientSession\n(outboundQueue, tasks, closed)" as Sessao <<shared state>>
+class "StageTypeQueue\n(readyQueue, agents)" as Fila
+class "ClientSession\n(outboundQueue, tasks, closed)" as Sessao
 
-class "lock\n(da StageTypeQueue)" as filaLock <<mutex>>
-class stageAvailable <<wait/signal>>
-class sessionLock <<mutex>>
-class queueNotEmpty <<wait/signal>>
-class queueNotFull <<wait/signal>>
+class "lock\n(da StageTypeQueue)" as filaLock
+class stageAvailable
+class sessionLock
+class queueNotEmpty
+class queueNotFull
 
 Leitura --> Fila : põe etapa / signal\nremove agente / signalAll
 Worker --> Fila : tira etapa / await\npõe as seguintes / signal

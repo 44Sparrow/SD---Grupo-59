@@ -38,8 +38,8 @@ public class ClientSession {
     }
 
     public void start() {
-        new Thread(this::readerLoop, "leitura").start();
-        new Thread(this::writerLoop, "escrita").start();
+        new Thread(() -> readerLoop(), "leitura").start();
+        new Thread(() -> writerLoop(), "escrita").start();
     }
 
     // Devolve null se ainda não fez login.
@@ -119,7 +119,6 @@ public class ClientSession {
         } catch (EOFException e) {
             // O cliente desligou-se.
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         } catch (IOException e) {
             System.err.println("Erro na leitura da sessão: " + e.getMessage());
         } finally {
@@ -217,7 +216,7 @@ public class ClientSession {
     private void submitTask(int reqId, byte[] payload) throws IOException, InterruptedException {
         try {
             Message.TaskData data = Message.decodeTask(payload);
-            server.submitTask(this, reqId, data.graph(), data.input());
+            server.submitTask(this, reqId, data.graph, data.input);
         } catch (IOException e) {
             reply(reqId, false, "Tarefa recusada: " + e.getMessage());
         }
@@ -262,7 +261,7 @@ public class ClientSession {
     private void removeAgent(int reqId, byte[] payload) throws IOException, InterruptedException {
         Message.AgentRef ref = Message.decodeAgentRemove(payload);
         try {
-            server.removeAgent(ref.stageType(), ref.host(), ref.port(), this, reqId);
+            server.removeAgent(ref.stageType, ref.host, ref.port, this, reqId);
         } catch (IOException e) {
             reply(reqId, false, "Não foi possível remover o agente: " + e.getMessage());
         }
@@ -296,7 +295,6 @@ public class ClientSession {
                 }
             }
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         } catch (IOException e) {
             System.err.println("Erro na escrita da sessão: " + e.getMessage());
         } finally {
@@ -334,7 +332,17 @@ public class ClientSession {
         }
     }
 
-    private record AuthData(String user, String pass, String inst) {}
+    private static class AuthData {
+        final String user;
+        final String pass;
+        final String inst;
+
+        AuthData(String user, String pass, String inst) {
+            this.user = user;
+            this.pass = pass;
+            this.inst = inst;
+        }
+    }
 
     private static AuthData decodeAuth(byte[] payload) throws IOException {
         try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(payload))) {

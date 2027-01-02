@@ -10,8 +10,6 @@ import java.util.Map;
 // Uma mensagem entre o cliente e o servidor, e a conversão dos conteúdos de e para bytes.
 // Formato: requestId (int) | tipo (int) | tamanho (int) | conteúdo (bytes).
 public class Message {
-    private static final int MAX_PAYLOAD_BYTES = 16 * 1024 * 1024; // 16 MB
-
     private final int requestId;
     private final MessageType type;
     private final byte[] payload;
@@ -48,9 +46,6 @@ public class Message {
         int requestId = in.readInt();
         int typeCode = in.readInt();
         int length = in.readInt();
-        if (length < 0 || length > MAX_PAYLOAD_BYTES) {
-            throw new IOException("Tamanho de payload inválido: " + length);
-        }
 
         byte[] payload = new byte[length];
         if (length > 0) {
@@ -127,7 +122,15 @@ public class Message {
     }
 
     // O conteúdo de um pedido SUBMIT_TASK.
-    public record TaskData(Graph graph, List<String> input) {}
+    public static class TaskData {
+        final Graph graph;
+        final List<String> input;
+
+        TaskData(Graph graph, List<String> input) {
+            this.graph = graph;
+            this.input = input;
+        }
+    }
 
     // Formato: nº de etapas, (id, tipo) de cada uma, nº de ligações, (origem, destino) de cada uma, input.
     public static byte[] encodeTask(Graph graph, List<String> input) throws IOException {
@@ -168,7 +171,17 @@ public class Message {
         }
     }
 
-    public record AgentRef(String stageType, String host, int port) {}
+    public static class AgentRef {
+        final String stageType;
+        final String host;
+        final int port;
+
+        AgentRef(String stageType, String host, int port) {
+            this.stageType = stageType;
+            this.host = host;
+            this.port = port;
+        }
+    }
 
     public static byte[] encodeAgentRemove(String stageType, String host, int port) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();

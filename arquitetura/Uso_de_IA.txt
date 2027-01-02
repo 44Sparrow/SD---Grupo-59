@@ -16,8 +16,8 @@ Partes do sistema em que usamos IA:
         "Cria o ficheiro Client.java, com uma classe pública Client com
         main. É responsável pela interface do utilizador pelo terminal, mostra os
         menus(primeiro menu registar, login, connect), no segundo menu na parte do
-        cliente cria o grafo de cada tarefa e faz os pedidos através da api do ClientStub 
-        e para a parte do admin tem o adicionar agente, remover agente, nova janela para cliente, 
+        cliente cria o grafo de cada tarefa, envia a tarefa(cria uma thread) e faz os pedidos através da api do ClientStub 
+        e para a parte do admin tem o adicionar agente, remover agente(cria uma thread), nova janela para cliente, 
         nova janela para instituição, consultar o estado e close do programa, para isso vê também a 
         api do clientestub."
     validação: ao testarmos o programa conseguimos validar o bom funcionamento da interface.

@@ -205,7 +205,11 @@ public class CoordinatorServer {
         StageTypeQueue queue;
         queuesLock.lock();
         try {
-            queue = stageQueues.computeIfAbsent(stageType, StageTypeQueue::new);
+            queue = stageQueues.get(stageType);
+            if (queue == null) {
+                queue = new StageTypeQueue(stageType);
+                stageQueues.put(stageType, queue);
+            }
         } finally {
             queuesLock.unlock();
         }
@@ -381,20 +385,17 @@ public class CoordinatorServer {
             byte[] payload = Message.encodeStringList(output);
             task.getOwner().enqueueTaskResponse(
                     new Message(task.getRequestId(), MessageType.RESPONSE_OK, payload));
-        } catch (IOException e) {
-            sendTaskError(task, "Não foi possível enviar o resultado.");
+        } catch (IOException ignored) {
         }
     }
 
     private void sendTaskError(Task task, String reason) {
-        byte[] payload;
         try {
-            payload = Message.encodeString(reason);
-        } catch (IOException e) {
-            payload = null; // Texto demasiado comprido: segue o erro sem explicação.
+            byte[] payload = Message.encodeString(reason);
+            task.getOwner().enqueueTaskResponse(
+                    new Message(task.getRequestId(), MessageType.RESPONSE_ERROR, payload));
+        } catch (IOException ignored) {
         }
-        task.getOwner().enqueueTaskResponse(
-                new Message(task.getRequestId(), MessageType.RESPONSE_ERROR, payload));
     }
 
     // Os AgentWorkers chamam os três métodos seguintes.

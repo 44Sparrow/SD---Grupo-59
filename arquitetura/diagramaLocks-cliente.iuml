@@ -2,15 +2,15 @@
 hide members
 hide circle
 
-class "Thread da aplicação" as App <<thread>>
-class "Thread de leitura" as Leitura <<thread>>
+class "Thread da aplicação" as App
+class "Thread de leitura" as Leitura
 
-class "Pedidos pendentes\n(pendingRequests, nextRequestId, closed)" as Pedidos <<shared state>>
-class "Socket\n(out)" as Saida <<shared state>>
+class "Pedidos pendentes\n(pendingRequests, nextRequestId, closed)" as Pedidos
+class "Socket\n(out)" as Saida
 
-class pendingLock <<mutex>>
-class writeLock <<mutex>>
-class "responseReady\n(uma por pedido)" as responseReady <<wait/signal>>
+class pendingLock
+class writeLock
+class "responseReady\n(uma por pedido)" as responseReady
 
 App --> Saida : escreve mensagem
 App --> Pedidos : regista pedido / await

@@ -34,7 +34,6 @@ public class AgentWorker implements Runnable {
                 server.cancelTasksOfType(queue.getStageType());
             }
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
     }
 

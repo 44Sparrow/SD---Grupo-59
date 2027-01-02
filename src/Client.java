@@ -1,6 +1,5 @@
 import java.io.IOException;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Scanner;
 
 // Interface do utilizador, pelo terminal. Só lê o que se escreve e mostra os resultados: a comunicação
@@ -26,8 +25,9 @@ public class Client implements NotificationListener {
             } else {
                 client.clientMenu();
             }
-        } catch (NoSuchElementException e) {
+        } catch (Exception e) {
             // O Scanner lança isto quando o input acaba (Ctrl+D): termina sem mostrar um erro.
+            client.stub.close();
         }
     }
 
@@ -149,13 +149,16 @@ public class Client implements NotificationListener {
         String name = ask("Nome da tarefa");
         Graph graph = askGraph();
         List<String> input = askWords("Input (ex: ola mundo)");
-        new Thread(() -> {
-            try {
-                System.out.println("\n[" + name + "] resultado: " + stub.submitTask(name, graph, input));
-            } catch (IOException e) {
-                System.out.println("\n[" + name + "] erro: " + e.getMessage());
-            }
-        }, "tarefa").start();
+        Thread t = new Thread(() -> runTask(name, graph, input), "task_" + name);
+        t.start();
+    }
+
+    private void runTask(String name, Graph graph, List<String> input) {
+        try {
+            System.out.println("\n[" + name + "] resultado: " + stub.submitTask(name, graph, input));
+        } catch (IOException e) {
+            System.out.println("\n[" + name + "] erro: " + e.getMessage());
+        }
     }
 
     // Constrói o grafo: cada etapa é um nó, com o tipo como etiqueta, e cada ligação é uma aresta.
@@ -188,14 +191,17 @@ public class Client implements NotificationListener {
         String type = ask("Tipo");
         String host = ask("Endereço");
         int port = askPort();
-        new Thread(() -> {
-            try {
-                stub.removeAgent(type, host, port);
-                System.out.println("\nAgente " + type + " em " + host + ":" + port + " removido.");
-            } catch (IOException e) {
-                System.out.println("\nErro: " + e.getMessage());
-            }
-        }, "remocao").start();
+        Thread t = new Thread(() -> runRemoval(type, host, port), "remocao_" + type + "_" + host + "_" + port);
+        t.start();
+    }
+
+    private void runRemoval(String type, String host, int port) {
+        try {
+            stub.removeAgent(type, host, port);
+            System.out.println("\nAgente " + type + " em " + host + ":" + port + " removido.");
+        } catch (IOException e) {
+            System.out.println("\nErro: " + e.getMessage());
+        }
     }
 
     // Mostra as linhas que o servidor devolve nas consultas de estado.
